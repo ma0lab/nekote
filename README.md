@@ -3,7 +3,7 @@
 Your hands are on the keyboard. The button you want is way over there.
 
 Tap the right Command key twice, and every button on screen gets a label.
-Type the label, and Nekote clicks it for you.
+Type the label, and Nekote clicks it for you. Hold Shift, and it right-clicks.
 
 *Nekote* is Japanese for "cat's paw". When you're too busy, you say you'd even borrow a paw from the cat.
 And no mouse survives a cat.
@@ -20,7 +20,7 @@ And no mouse survives a cat.
 
 ## Not yet
 
-- Left click only. No right click, scrolling or search
+- No scrolling or search
 - No labels for the icons on the right side of the menu bar
 - Apps that draw their own screen, such as games, have nothing to label
 
@@ -42,6 +42,7 @@ It's made for macOS 14 or later, but I've only tried it on macOS 27.
 | --- | --- |
 | Right Command, twice | Show or hide labels |
 | The letters on a label | Click it |
+| Shift with the last letter | Right-click it |
 | Delete | Take back a letter |
 | Esc | Hide labels |
 

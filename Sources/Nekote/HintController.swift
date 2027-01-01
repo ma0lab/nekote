@@ -6,6 +6,8 @@ import os
 /// 起動キーが押されてから、クリックするか取り消すまでの流れ。
 final class HintController {
     var config = Config()
+    /// ラベルを出している間に、キーが打たれた
+    var onKey: () -> Void = {}
 
     private struct Session {
         let id = UUID()
@@ -43,7 +45,10 @@ final class HintController {
               app != .current, !config.excludedApps.contains(app.bundleIdentifier ?? "") else { return }
         // パスワード欄の入力中は、キーを受け取れず、ラベルを消せなくなる
         guard !IsSecureEventInputEnabled(),
-              let keys = KeyCapture(onKey: { [weak self] in self?.handle($0) }) else { return NSSound.beep() }
+              let keys = KeyCapture(onKey: { [weak self] in
+                  self?.onKey()
+                  self?.handle($0)
+              }) else { return NSSound.beep() }
 
         let session = Session(keys: keys)
         self.session = session
@@ -108,11 +113,12 @@ final class HintController {
         }
         switch key {
         case .delete: shown.input.deleteLast()
-        case .character(let character):
+        case .character(let character, let isShifted):
             if case .matched(let index) = shown.input.type(character) {
                 let frame = shown.frames[index]
                 cancel("決定 \(Int(frame.width))x\(Int(frame.height))")
-                return Mouse.click(at: CGPoint(x: frame.midX, y: frame.midY))
+                // ラベルの最後の文字を Shift と一緒に打ったら、右クリック
+                return Mouse.click(at: CGPoint(x: frame.midX, y: frame.midY), button: isShifted ? .right : .left)
             }
         default: return
         }
