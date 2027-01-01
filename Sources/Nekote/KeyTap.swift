@@ -50,4 +50,9 @@ extension CGEvent {
 extension CGEventFlags {
     /// ⌘・⌃・⌥ のどれかが押されている。
     var hasShortcutModifier: Bool { !isDisjoint(with: [.maskCommand, .maskControl, .maskAlternate]) }
+
+    /// ⌘ だけが押されている。Caps Lock は数えない。
+    var isOnlyCommand: Bool {
+        intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift]) == .maskCommand
+    }
 }

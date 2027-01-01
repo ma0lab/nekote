@@ -65,3 +65,14 @@ func 正しくない設定は受け付けない(text: String) {
     for hex in ["#1C1C1E", "#FFD54A", "#000000", "#FFFFFF"] { #expect(RGB(hex: hex)?.hex == hex) }
     #expect(RGB(red: 1.2, green: -0.1, blue: 0.5).hex == "#FF0080")
 }
+
+@Test func ラベルの文字のうち起動キーでないものをCommandクリックに使う() {
+    let f: UInt16 = 3, j: UInt16 = 38
+    var config = Config()
+    config.labelCharacters = "fj"
+    #expect(config.commandClickKeys == [f, j])
+    config.hotkey = "cmd+j"
+    #expect(config.commandClickKeys == [f])
+    config.hotkey = "shift+cmd+j"
+    #expect(config.commandClickKeys == [f, j])
+}

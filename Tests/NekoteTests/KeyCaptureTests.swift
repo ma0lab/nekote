@@ -6,9 +6,9 @@ import Testing
 private let f: UInt16 = 3
 
 @Test func Shiftと一緒に打った文字を見分ける() {
-    #expect(KeyCapture.Key(keyCode: f, flags: []) == .character("F", isShifted: false))
-    #expect(KeyCapture.Key(keyCode: f, flags: .maskShift) == .character("F", isShifted: true))
-    #expect(KeyCapture.Key(keyCode: f, flags: .maskAlphaShift) == .character("F", isShifted: false), "Caps Lock は数えない")
+    #expect(KeyCapture.Key(keyCode: f, flags: []) == .character("F", nil))
+    #expect(KeyCapture.Key(keyCode: f, flags: .maskShift) == .character("F", .shift))
+    #expect(KeyCapture.Key(keyCode: f, flags: .maskAlphaShift) == .character("F", nil), "Caps Lock は数えない")
 }
 
 @Test(arguments: [CGEventFlags.maskCommand, .maskControl, .maskAlternate])
@@ -23,5 +23,29 @@ func ほかの修飾キーがあればShiftがあっても横取りしない(mod
         #expect(KeyCapture.Key(keyCode: Keys.delete, flags: flags) == .delete)
         #expect(KeyCapture.Key(keyCode: Keys.space, flags: flags) == .space)
         #expect(KeyCapture.Key(keyCode: Keys.tab, flags: flags) == .tab)
+    }
+}
+
+@Test func ラベルに使う文字だけはCommandと一緒に打っても受け取る() {
+    let w: UInt16 = 13
+    func key(_ keyCode: UInt16, _ flags: CGEventFlags) -> KeyCapture.Key {
+        KeyCapture.Key(keyCode: keyCode, flags: flags, commandKeys: [f])
+    }
+    #expect(key(f, .maskCommand) == .character("F", .command))
+    #expect(key(f, [.maskCommand, .maskAlphaShift]) == .character("F", .command), "Caps Lock は数えない")
+    #expect(key(w, .maskCommand) == .shortcut(keyCode: w))
+    for other in [CGEventFlags.maskShift, .maskControl, .maskAlternate] {
+        #expect(key(f, [.maskCommand, other]) == .shortcut(keyCode: f))
+    }
+}
+
+@Test(arguments: [[], [f]] as [Set<UInt16>])
+func DeleteはCommandだけと一緒ならラベルの文字を消す(commandKeys: Set<UInt16>) {
+    func key(_ flags: CGEventFlags) -> KeyCapture.Key {
+        KeyCapture.Key(keyCode: Keys.delete, flags: flags, commandKeys: commandKeys)
+    }
+    #expect(key(.maskCommand) == .delete)
+    for flags in [[.maskCommand, .maskShift], [.maskCommand, .maskAlternate], .maskControl] as [CGEventFlags] {
+        #expect(key(flags) == .shortcut(keyCode: Keys.delete))
     }
 }

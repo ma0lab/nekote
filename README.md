@@ -3,7 +3,7 @@
 Your hands are on the keyboard. The button you want is way over there.
 
 Tap the right Command key twice, and every button on screen gets a label.
-Type the label, and Nekote clicks it for you. Hold Shift, and it right-clicks. Type the last letter twice, and it double-clicks.
+Type the label, and Nekote clicks it for you. Hold Shift, and it right-clicks. Hold Command, and links open in a new tab. Type the last letter twice, and it double-clicks.
 
 *Nekote* is Japanese for "cat's paw". When you're too busy, you say you'd even borrow a paw from the cat.
 And no mouse survives a cat.
@@ -48,6 +48,7 @@ It's made for macOS 14 or later, but I've only tried it on macOS 27.
 | Right Command, twice | Show or hide labels |
 | The letters on a label | Click it |
 | Shift with the last letter | Right-click it |
+| Command with the last letter | Command-click it, to open a link in a new tab or select several files |
 | The last letter, twice | Double-click it. In a text field, the second one is typed as usual |
 | W, A, S, D | Up, left, down and right, while a menu you opened with a label is showing |
 | Delete | Take back a letter |
@@ -58,6 +59,7 @@ It's made for macOS 14 or later, but I've only tried it on macOS 27.
 | Esc | Hide labels, or stop scrolling |
 
 A mouse click, a scroll, or switching apps hides the labels too.
+So does a shortcut such as ⌘W, which still works as usual. While labels are showing, Command with a label letter or Delete goes to the labels, not the app.
 While you keep going, the labels swap their colors. New ones wait until the screen settles, and until any menu you opened closes.
 It ends when you hide the labels, start scrolling, or move to a text field, so you can type right away.
 While you're scrolling, a small WASD label stays on screen, and other keys do nothing.

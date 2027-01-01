@@ -44,6 +44,13 @@ public struct Config: Equatable {
 
     public var characters: [Character] { Array(labelCharacters.uppercased()) }
 
+    /// ⌘ と一緒に打っても、ラベルの文字とみなすキー。起動キーは、ラベルを閉じられるように除く。
+    public var commandClickKeys: Set<UInt16> {
+        var keys = Set(characters.compactMap { Keys.letters[$0] })
+        if case .combination(let hotkey) = Trigger(hotkey), hotkey.modifiers == .command { keys.remove(hotkey.keyCode) }
+        return keys
+    }
+
     private func validate() throws {
         guard Trigger(hotkey) != nil else {
             throw Invalid(message: Language.text("Invalid hotkey: \(hotkey)", "hotkey が正しくありません: \(hotkey)"))
