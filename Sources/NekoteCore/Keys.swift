@@ -13,8 +13,11 @@ public enum Keys {
     public static let space: UInt16 = 49
     public static let escape: UInt16 = 53
     public static let delete: UInt16 = 51
-    /// メニューで、決定か取り消しになるキー（return・テンキーの enter・space・esc）
-    static let closing: Set<UInt16> = [36, 76, space, escape]
+    public static let keypadSlash: UInt16 = 75
+    /// return と、テンキーの enter
+    public static let returns: Set<UInt16> = [36, 76]
+    /// メニューで、決定か取り消しになるキー
+    static let closing = returns.union([space, escape])
     /// W・A・S・D と、上・左・下・右の矢印キー
     static let arrows: [UInt16: UInt16] = [13: 126, 0: 123, 1: 125, 2: 124]
     /// W・A・S・D と、スクロールする向き（右と下が正）

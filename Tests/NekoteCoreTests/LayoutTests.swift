@@ -142,3 +142,17 @@ func 画面に見えていなければ切り取れない(frame: CGRect) {
     #expect(Layout.visibleParts(of: [main, list], on: [CGRect(x: 0, y: 0, width: 1000, height: 800)])
         == [CGRect(x: 900, y: 0, width: 100, height: 800), list])
 }
+
+@Test func 名前を打つ欄は下の中央に置き選んだ部品を隠すなら上に置く() {
+    let screen = CGRect(x: 0, y: 0, width: 1400, height: 900), size = CGSize(width: 320, height: 46)
+    let window = CGRect(x: 100, y: 100, width: 800, height: 600)
+    func box(_ window: CGRect, avoiding selected: CGRect? = nil) -> CGRect {
+        Layout.searchBox(size, in: window, avoiding: selected, on: screen)
+    }
+    #expect(box(window) == CGRect(x: 340, y: 630, width: 320, height: 46))
+    #expect(box(window, avoiding: CGRect(x: 200, y: 200, width: 50, height: 20)).minY == 630)
+    #expect(box(window, avoiding: CGRect(x: 400, y: 640, width: 50, height: 20)).minY == 124)
+    // 小さな窓が画面の端にあっても、画面からはみ出さない
+    #expect(screen.contains(box(CGRect(x: 1380, y: 880, width: 60, height: 60))))
+    #expect(screen.contains(box(CGRect(x: -100, y: -100, width: 150, height: 50))))
+}

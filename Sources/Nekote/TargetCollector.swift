@@ -5,7 +5,9 @@ import NekoteCore
 /// 前面のアプリから、押せる部品の見えている範囲を集める。
 struct TargetCollector {
     struct Outcome {
-        var candidates: [Candidate] = []
+        private(set) var candidates: [Candidate] = []
+        /// candidates と同じ並びの、部品そのもの
+        private(set) var elements: [AXUIElement] = []
         /// スクロールできる所と、Web の画面の左右にある一覧。見えている範囲だけ。
         var scrollAreas: [CGRect] = []
         var window: CGRect?
@@ -13,6 +15,11 @@ struct TargetCollector {
         var focusedInput: AXUIElement?
         var visited = 0
         var hitLimit = false
+
+        mutating func append(_ candidate: Candidate, _ element: AXUIElement) {
+            candidates.append(candidate)
+            elements.append(element)
+        }
     }
 
     private static let timeLimit: TimeInterval = 1
@@ -37,7 +44,7 @@ struct TargetCollector {
     /// Web の画面では、一部だけがスクロールする所は分からないので、一覧によく使われる区画で代える。
     private static let sidebars: Set<String> = ["AXLandmarkNavigation", "AXLandmarkComplementary"]
     /// 中を読むとメニューが開いてしまうものと、行と中身が重なるもの。
-    private static let closed: Set<String> = ["AXMenuBarItem", "AXMenu", "AXColumn", "AXScrollBar"]
+    static let closed: Set<String> = ["AXMenuBarItem", "AXMenu", "AXColumn", "AXScrollBar"]
 
     private let deadline = Date().addingTimeInterval(timeLimit)
     private var outcome = Outcome()
@@ -75,9 +82,7 @@ struct TargetCollector {
             outcome.hitLimit = true
             return
         }
-        var result: CFArray?
-        guard AXUIElementCopyMultipleAttributeValues(element, Self.attributes as CFArray, [], &result) == .success,
-              let values = result as? [AnyObject], values.count == Self.attributes.count else { return }
+        guard let values = element.read(Self.attributes) else { return }
         outcome.visited += 1
 
         let role = values[0] as? String ?? ""
@@ -90,8 +95,8 @@ struct TargetCollector {
             guard !shown.isNull, shown.width > 2, shown.height > 2 else {
                 // スイッチが隠れた設定の行を見分けるために、渡しておく
                 if parent != nil, Self.kind(role: role, subrole: subrole) == .setting {
-                    outcome.candidates.append(Candidate(
-                        kind: .setting, frame: shown, size: frame.size, parent: parent, isUsable: false))
+                    outcome.append(Candidate(
+                        kind: .setting, frame: shown, size: frame.size, parent: parent, isUsable: false), element)
                 }
                 return
             }
@@ -102,10 +107,10 @@ struct TargetCollector {
             let isTitle = isInWindow && role == "AXStaticText"
             if !isTitle, let kind = kind(of: element, role: role, subrole: subrole) {
                 let isUsable = (values[5] as? Bool ?? true) && !Targets.isMostlyHidden(frame, shown: shown, kind: kind)
-                outcome.candidates.append(Candidate(
+                outcome.append(Candidate(
                     kind: kind, frame: shown, size: frame.size, parent: parent, isUsable: isUsable,
                     isFocusable: isUsable && (kind == .group || kind == .cell) && isSettable(element, kAXFocusedAttribute),
-                    childCount: children.count))
+                    childCount: children.count), element)
                 parent = outcome.candidates.count - 1
             }
         }

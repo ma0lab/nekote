@@ -14,7 +14,7 @@ final class HintController {
         let app: NSRunningApplication
         let keys: KeyCapture
         let menuKeys: MenuKeys
-        /// 部品を集め終わる前に打たれたキー
+        /// 部品か名前がそろう前に打たれて、あとで処理するキー
         var pending: [(key: KeyCapture.Key, time: TimeInterval)] = []
         var shown: Shown?
         /// 続けて押すモード。決定しても終わらず、次のラベルを出す。
@@ -25,6 +25,20 @@ final class HintController {
         var focusedInput: AXUIElement?
         /// 押す前に、文字を打てる状態だった入力欄
         var inputBeforePress: AXUIElement?
+        /// 名前で探している間だけある
+        var search: Search?
+    }
+
+    private struct Search {
+        let overlay: SearchOverlay
+        var input = SearchInput()
+        /// 探すのをやめたら true にする。名前を読み続けると、次のラベルを待たせる。
+        let isCancelled = OSAllocatedUnfairLock(initialState: false)
+
+        func close() {
+            isCancelled.withLock { $0 = true }
+            overlay.close()
+        }
     }
 
     private struct Shown {
@@ -39,6 +53,7 @@ final class HintController {
     private struct Target {
         let frame: CGRect
         let isInput: Bool
+        let element: AXUIElement
     }
 
     private var session: Session?
@@ -112,7 +127,8 @@ final class HintController {
             let outcome = TargetCollector.collect(pid: app.processIdentifier)
             let targets = Targets.select(outcome.candidates).map { index in
                 let candidate = outcome.candidates[index]
-                return Target(frame: candidate.frame, isInput: candidate.kind == .input)
+                return Target(
+                    frame: candidate.frame, isInput: candidate.kind == .input, element: outcome.elements[index])
             }
             let collected = ContinuousClock.now
             DispatchQueue.main.async {
@@ -137,7 +153,7 @@ final class HintController {
             show(targets, outcome)
             return true
         }
-        let isTyping = session.shown?.input.typed.isEmpty == false
+        let isTyping = session.shown?.input.typed.isEmpty == false || session.search != nil
         if !isTyping {
             if let input = outcome.focusedInput, input != session.focusedInput, input != session.inputBeforePress {
                 cancel("入力欄に移った")
@@ -179,6 +195,11 @@ final class HintController {
         session?.shown = Shown(
             overlay: overlay, targets: targets, scrollAreas: outcome.scrollAreas, window: outcome.window,
             input: LabelInput(labels: labels))
+        replay()
+    }
+
+    /// 待っている間に打たれたキーを、打たれた順に処理する。
+    private func replay() {
         let pending = session?.pending ?? []
         session?.pending = []
         for (key, time) in pending { handle(key, at: time) }
@@ -196,19 +217,26 @@ final class HintController {
             // 起動キーそのものは、toggle() が受け取って閉じる
             if case .combination(let hotkey) = Trigger(config.hotkey), hotkey.keyCode == keyCode { return }
             return cancel("ショートカット")
-        case .character, .delete, .space, .tab, .other: break
+        case .character, .enter, .delete, .repeatedDelete, .space, .tab, .other: break
         }
+        if session?.search != nil { return search(key, at: time) }
         guard var shown = session?.shown else {
-            // 2回目からは、まだ見ていないラベルを押さないように、捨てる
-            if session?.watch == nil { session?.pending.append((key, time)) }
+            let isSearchKey = isSearchKey(key)
+            // ラベルが出る前に続けて ⌘Return を打っても、アプリに届かないように
+            if isSearchKey { session?.keys.commandKeys = Keys.returns }
+            // 2回目からは、まだ見ていないラベルを押さないように、探し始めるまでの文字は捨てる
+            if session?.watch == nil || isSearchKey || session?.pending.isEmpty == false {
+                session?.pending.append((key, time))
+            }
             return
         }
         switch key {
-        case .delete: shown.input.deleteLast()
+        case .delete, .repeatedDelete: shown.input.deleteLast()
         case .space: return scroll(Layout.scrollAreas(shown.scrollAreas, window: shown.window))
+        case .character where isSearchKey(key): return beginSearch()
         case .character(let character, let modifier):
             if case .matched(let index) = shown.input.type(character) {
-                return press(shown.targets[index], modifier: modifier, character: character, at: time)
+                return press(shown.targets[index], modifier: modifier, key: key, at: time)
             }
         case .tab: session?.isRepeating.toggle()
         default: return
@@ -217,10 +245,90 @@ final class HintController {
         shown.overlay.update(typed: shown.input.typed, isInverted: session?.isRepeating == true)
     }
 
-    /// character は、ラベルの最後の文字。modifier と time は、それと一緒に押されていたキーと、打たれた時刻。
-    private func press(
-        _ target: Target, modifier: KeyCapture.Modifier?, character: Character, at time: TimeInterval
-    ) {
+    private func isSearchKey(_ key: KeyCapture.Key) -> Bool {
+        key == .character("/", nil) && !config.characters.contains("/")
+    }
+
+    /// 名前で探し始める。名前は、ここで初めて読む。
+    private func beginSearch() {
+        guard let session, let shown = session.shown else { return }
+        let targets = shown.targets.map { (element: $0.element, isInput: $0.isInput) }
+        shown.overlay.close()
+        session.keys.commandKeys = Keys.returns
+        let search = Search(overlay: SearchOverlay(
+            targets: shown.targets.map(\.frame), window: shown.window, style: config.label))
+        self.session?.search = search
+        let isCancelled = { [flag = search.isCancelled] in flag.withLock { $0 } }
+        queue.async { [weak self] in
+            guard !isCancelled() else { return }
+            let started = ContinuousClock.now
+            let names = NameReader.read(targets, isCancelled: isCancelled)
+            guard !isCancelled() else { return }
+            let found = NameSearch(names: names)
+            let elapsed = ContinuousClock.now - started
+            DispatchQueue.main.async {
+                guard let self, !isCancelled() else { return }
+                self.log.notice("""
+                    名前 \(names.count { !$0.isEmpty })/\(names.count) \(elapsed.milliseconds)ms
+                    """)
+                self.session?.search?.input.names = found
+                self.drawSearch()
+                self.replay()
+            }
+        }
+    }
+
+    private func search(_ key: KeyCapture.Key, at time: TimeInterval) {
+        guard let session, var input = session.search?.input, let shown = session.shown else { return }
+        let needsNames = switch key {
+        case .enter, .tab: true
+        default: false
+        }
+        // 待たせているキーがあれば、打たれた順を守るために、続くキーも待たせる
+        if input.names == nil, needsNames || !session.pending.isEmpty {
+            self.session?.pending.append((key, time))
+            return
+        }
+        switch key {
+        case .character(let character, let modifier) where modifier != .command: input.type(character)
+        case .space: input.type(" ")
+        case .delete:
+            if input.typed.isEmpty { return endSearch() }
+            input.deleteLast()
+        // 長押しで全部消しても、ラベルには戻らない
+        case .repeatedDelete: input.deleteLast()
+        case .tab: input.selectNext()
+        case .enter(let modifier):
+            guard let target = input.target else { return NSSound.beep() }
+            return press(shown.targets[target], modifier: modifier, key: key, at: time)
+        default: return
+        }
+        self.session?.search?.input = input
+        drawSearch()
+    }
+
+    private func drawSearch() {
+        guard let search = session?.search, let shown = session?.shown else { return }
+        let input = search.input
+        search.overlay.update(.init(
+            typed: input.typed, isReady: input.names != nil, frames: input.matches.map { shown.targets[$0].frame },
+            selected: input.selected))
+    }
+
+    /// ラベルに戻る。
+    private func endSearch() {
+        session?.search?.close()
+        session?.search = nil
+        session?.keys.commandKeys = config.commandClickKeys
+        guard var shown = session?.shown else { return }
+        shown.input = LabelInput(labels: shown.input.labels)
+        session?.shown = shown
+        shown.overlay.update(typed: "", isInverted: session?.isRepeating == true)
+        shown.overlay.show()
+    }
+
+    /// key は、決め手になったキー。modifier と time は、それと一緒に押されていたキーと、打たれた時刻。
+    private func press(_ target: Target, modifier: KeyCapture.Modifier?, key: KeyCapture.Key, at time: TimeInterval) {
         guard let session else { return }
         let frame = target.frame, focusedInput = session.focusedInput
         let button: CGMouseButton = modifier == .shift ? .right : .left
@@ -235,7 +343,7 @@ final class HintController {
         Mouse.click(at: point, button: button, flags: modifier == .command ? .maskCommand : [])
         // 入力欄では、続けて打った文字をそのまま入れる
         if modifier == nil, !target.isInput {
-            menuKeys?.waitForSecondPress(of: character, at: time) { [weak self] in
+            menuKeys?.waitForSecondPress(of: key, at: time) { [weak self] in
                 self?.log.notice("ダブルクリック")
                 Mouse.click(at: point, button: .left, count: 2)
                 // 画面が変わるので、次のラベルを待ち直す
@@ -285,8 +393,11 @@ final class HintController {
         // 残すと、次のラベルを待たせる
         collection?.cancel()
         collection = nil
+        // 離したことだけが、アプリに届くのを防ぐ
+        menuKeys?.swallow(session.keys.swallowed)
         session.keys.stop()
         session.shown?.overlay.close()
+        session.search?.close()
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
     }
@@ -301,7 +412,8 @@ private extension KeyCapture.Key {
     var kind: String {
         switch self {
         case .character: "文字"
-        case .delete: "delete"
+        case .enter: "return"
+        case .delete, .repeatedDelete: "delete"
         case .escape: "escape"
         case .space: "space"
         case .tab: "tab"

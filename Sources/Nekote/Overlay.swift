@@ -22,9 +22,13 @@ final class Overlay {
             let view = LabelView(items: local, style: style, bounds: CGRect(origin: .zero, size: area.size))
             view.isInverted = isInverted
             panel.contentView = view
-            panel.orderFrontRegardless()
             return (panel, view)
         }
+        show()
+    }
+
+    func show() {
+        for (panel, _) in panels { panel.orderFrontRegardless() }
     }
 
     /// 続けて押すモードの間は、文字と背景の色を入れ替える。

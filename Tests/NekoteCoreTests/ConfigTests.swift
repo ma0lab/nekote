@@ -59,6 +59,7 @@ func 正しくない設定は受け付けない(text: String) {
     #expect(Hotkey(keyCode: 49, modifiers: [.shift, .command])?.text == "shift+cmd+space")
     #expect(Hotkey(keyCode: 38, modifiers: .shift) == nil)
     #expect(Hotkey(keyCode: 122, modifiers: .command) == nil)
+    #expect(Hotkey(keyCode: Keys.keypadSlash, modifiers: .command) == nil, "テンキーの「/」は、文字の「/」とは別のキー")
 }
 
 @Test func 色を書き出して読み戻せる() {

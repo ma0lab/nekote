@@ -49,3 +49,18 @@ func DeleteはCommandだけと一緒ならラベルの文字を消す(commandKey
         #expect(key(flags) == .shortcut(keyCode: Keys.delete))
     }
 }
+
+@Test func returnは頼まれたときだけCommandと一緒でも受け取る() {
+    for code in Keys.returns {
+        #expect(KeyCapture.Key(keyCode: code, flags: []) == .enter(nil))
+        #expect(KeyCapture.Key(keyCode: code, flags: .maskShift) == .enter(.shift))
+        #expect(KeyCapture.Key(keyCode: code, flags: .maskCommand) == .shortcut(keyCode: code))
+        #expect(KeyCapture.Key(keyCode: code, flags: .maskCommand, commandKeys: Keys.returns) == .enter(.command))
+        #expect(KeyCapture.Key(keyCode: code, flags: .maskAlternate, commandKeys: Keys.returns) == .shortcut(keyCode: code))
+    }
+}
+
+@Test(arguments: [44, 75] as [UInt16])
+func テンキーのスラッシュも同じ文字とみなす(keyCode: UInt16) {
+    #expect(KeyCapture.Key(keyCode: keyCode, flags: []) == .character("/", nil))
+}

@@ -98,3 +98,31 @@ func 決定や取り消しの直後は文字のまま通す(key: UInt16) {
     #expect(open.press(enter) == .pass)
     #expect(!open.isHolding)
 }
+
+@Test func 押したことを伝えていないキーは離したことも伝えない() {
+    var open = filter(isEnabled: true)
+    open.swallow([enter, s])
+    #expect(open.isHolding)
+    #expect(open.press(enter, isRepeat: true) == .drop)
+    #expect(open.release(enter) == .drop)
+    #expect(open.isHolding, "もう1つが残っている")
+    #expect(open.release(s) == .drop)
+    #expect(!open.isHolding)
+    #expect(open.press(enter) == .pass)
+    #expect(open.release(enter) == .pass)
+}
+
+@Test func 離した知らせが届かなくても次に押したキーは伝える() {
+    var open = filter(isEnabled: false)
+    open.swallow([enter])
+    #expect(open.press(enter) == .pass)
+    #expect(open.release(enter) == .pass)
+    #expect(!open.isHolding)
+}
+
+@Test func 別のキーを打つと受け取ったままのキーを忘れる() {
+    var open = filter(isEnabled: false)
+    open.swallow([enter, s])
+    #expect(open.press(f) == .pass)
+    #expect(!open.isHolding)
+}
