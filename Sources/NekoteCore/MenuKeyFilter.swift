@@ -16,11 +16,18 @@ public struct MenuKeyFilter {
     private var held: [UInt16: UInt16] = [:]
     /// 繰り返しを捨てたキー。離されるまで覚えておく。
     private var dropped: Set<UInt16> = []
+    /// 押したことをアプリに伝えていないキー。離したことも伝えない。
+    private var swallowed: Set<UInt16> = []
 
     public init() {}
 
     /// 矢印に置き換えたキーか、捨てているキーが、まだ押されている。今やめると、続きがアプリに届いてしまう。
-    public var isHolding: Bool { !dropped.isEmpty || held.contains { $0.key != $0.value } }
+    public var isHolding: Bool {
+        !dropped.isEmpty || !swallowed.isEmpty || held.contains { $0.key != $0.value }
+    }
+
+    /// keys は、ほかで受け取って、まだ離されていないキー。
+    public mutating func swallow(_ keys: Set<UInt16>) { swallowed.formUnion(keys) }
 
     public mutating func press(_ keyCode: UInt16, isRepeat: Bool, hasModifier: Bool, at time: TimeInterval) -> Action {
         if isRepeat {
@@ -34,6 +41,7 @@ public struct MenuKeyFilter {
         }
         // 離したことが届かなくても、新しいキーが打たれれば、前のキーの繰り返しは止まっている
         dropped = []
+        swallowed = []
         held[keyCode] = keyCode
         guard isEnabled, !hasModifier else { return .pass }
         if Keys.closing.contains(keyCode) { pausedUntil = time + Self.pause }
@@ -44,7 +52,9 @@ public struct MenuKeyFilter {
 
     public mutating func release(_ keyCode: UInt16) -> Action {
         dropped.remove(keyCode)
-        guard let sent = held.removeValue(forKey: keyCode), sent != keyCode else { return .pass }
+        let sent = held.removeValue(forKey: keyCode)
+        if swallowed.remove(keyCode) != nil { return .drop }
+        guard let sent, sent != keyCode else { return .pass }
         return .replace(sent)
     }
 }

@@ -23,6 +23,19 @@ public enum Layout {
         }
     }
 
+    /// 名前を打つ欄を置く所。window の下の中央に置き、選んでいる部品を隠すときは、上に置く。
+    public static func searchBox(_ size: CGSize, in window: CGRect, avoiding selected: CGRect?, on screen: CGRect) -> CGRect {
+        let margin: CGFloat = 24
+        let area = screen.insetBy(dx: margin, dy: margin)
+        func box(y: CGFloat) -> CGRect {
+            CGRect(x: max(min(window.midX - size.width / 2, area.maxX - size.width), area.minX),
+                   y: max(min(y, area.maxY - size.height), area.minY), width: size.width, height: size.height)
+        }
+        let bottom = box(y: window.maxY - margin - size.height)
+        guard let selected, selected.intersects(bottom) else { return bottom }
+        return box(y: window.minY + margin)
+    }
+
     /// スクロールする所を、左右の一覧を除く前の広さの順に並べる。
     public static func scrollAreas(_ found: [CGRect], window: CGRect?) -> [CGRect] {
         let usable = found.filter(\.isUsable)

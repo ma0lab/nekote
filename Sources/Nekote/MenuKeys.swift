@@ -24,7 +24,7 @@ final class MenuKeys {
     /// 見守っている間だけある
     private var watch: MenuWatch?
     /// 次のキーが打たれるまでの間だけある。action は、2回目が打たれたときにすること。
-    private var secondPress: (press: SecondPress, action: () -> Void)?
+    private var secondPress: (press: SecondPress<KeyCapture.Key>, action: () -> Void)?
     private var isStopped = false
     private let queue = DispatchQueue(label: "com.ma0lab.nekote.menu", qos: .userInteractive)
     private let log = Logger(subsystem: "com.ma0lab.nekote", category: "menu")
@@ -50,21 +50,23 @@ final class MenuKeys {
         }
     }
 
-    /// 左クリックを送った直後に呼ぶ。character は、ラベルの最後の文字。time は、それが打たれた時刻。
-    func waitForSecondPress(of character: Character, at time: TimeInterval, then action: @escaping () -> Void) {
+    /// 左クリックを送った直後に呼ぶ。key は、クリックに使ったキー。time は、それが打たれた時刻。
+    func waitForSecondPress(of key: KeyCapture.Key, at time: TimeInterval, then action: @escaping () -> Void) {
         guard !isStopped else { return }
-        secondPress = (SecondPress(of: character, until: time + NSEvent.doubleClickInterval), action)
+        secondPress = (SecondPress(of: key, until: time + NSEvent.doubleClickInterval), action)
     }
 
-    /// クリックの次に打たれたキーを渡す。ラベルの最後の文字がもう一度打たれたなら、知らせて true を返す。
+    /// クリックの次に打たれたキーを渡す。同じキーがもう一度打たれたなら、知らせて true を返す。
     func takeSecondPress(_ key: KeyCapture.Key, at time: TimeInterval) -> Bool {
         guard let secondPress else { return false }
         self.secondPress = nil
-        guard case .character(let character, nil) = key,
-              secondPress.press.matches(character, at: time) else { return false }
+        guard secondPress.press.matches(key, at: time) else { return false }
         secondPress.action()
         return true
     }
+
+    /// 押したことをアプリに伝えていないキーを渡す。離したことも、アプリに伝えない。
+    func swallow(_ keys: Set<UInt16>) { filter.swallow(keys) }
 
     /// 矢印に置き換えたキーか、捨てているキーが押されていれば、離されるまでキーを受け取り続ける。
     func stop(_ reason: String) {
@@ -109,7 +111,10 @@ final class MenuKeys {
     func handle(_ type: CGEventType, _ event: CGEvent) -> CGEvent? {
         let time = ProcessInfo.processInfo.systemUptime
         if type == .keyDown, !event.isRepeat,
-           takeSecondPress(KeyCapture.Key(keyCode: event.keyCode, flags: event.flags), at: time) { return nil }
+           takeSecondPress(KeyCapture.Key(keyCode: event.keyCode, flags: event.flags), at: time) {
+            swallow([event.keyCode])
+            return nil
+        }
         let hasModifier = event.flags.hasShortcutModifier
         if type == .keyDown, hasModifier, !event.isRepeat {
             // Spotlight などが開いて、メニューを出したまま入力先が変わることがある
