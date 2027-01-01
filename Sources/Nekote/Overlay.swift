@@ -51,6 +51,14 @@ final class Overlay {
     }
 }
 
+/// ラベルの形。設定画面の見本でも使う。
+enum LabelShape {
+    static let paddingX: CGFloat = 3
+    static let paddingY: CGFloat = 1
+    static let cornerRadius: CGFloat = 4
+    static let borderOpacity: CGFloat = 0.35
+}
+
 private final class LabelView: NSView {
     var typed = ""
     private let items: [Overlay.Item]
@@ -76,25 +84,27 @@ private final class LabelView: NSView {
                 string: item.label, attributes: [.font: font, .foregroundColor: text])
             string.addAttribute(.foregroundColor, value: typedText, range: NSRange(location: 0, length: typed.count))
             let size = string.size()
-            var box = CGRect(x: item.frame.minX - 3, y: item.frame.midY - size.height / 2 - 1,
-                             width: size.width + 6, height: size.height + 2)
+            var box = CGRect(x: item.frame.minX - LabelShape.paddingX,
+                             y: item.frame.midY - size.height / 2 - LabelShape.paddingY,
+                             width: size.width + LabelShape.paddingX * 2, height: size.height + LabelShape.paddingY * 2)
             // 小さな部品では中央に、大きな部品では左端に置く
             if item.frame.width < box.width * 2 { box.origin.x = item.frame.midX - box.width / 2 }
             box.origin.x = min(max(box.minX, 0), bounds.maxX - box.width)
             box.origin.y = min(max(box.minY, 0), bounds.maxY - box.height)
             box = box.integral
 
-            let shape = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
+            let shape = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5),
+                                     xRadius: LabelShape.cornerRadius, yRadius: LabelShape.cornerRadius)
             background.setFill()
             shape.fill()
-            text.withAlphaComponent(0.35).setStroke()
+            text.withAlphaComponent(LabelShape.borderOpacity).setStroke()
             shape.stroke()
             string.draw(at: CGPoint(x: box.midX - size.width / 2, y: box.midY - size.height / 2))
         }
     }
 }
 
-private extension NSColor {
+extension NSColor {
     convenience init(hex: String) {
         // Config.parse で確かめた文字列なので、必ず読める
         let rgb = RGB(hex: hex)!

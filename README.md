@@ -12,9 +12,9 @@ And no mouse survives a cat.
 
 - Labels for buttons, links, text fields and the menu bar of the app in front
 - Works in native apps, Electron apps and Chrome, with nothing to set up per app
-- Labels use only the home row, so your fingers stay put
+- Labels use the keys your fingers reach most easily, or the ones you pick
 - Works the same while you're typing in Japanese
-- Your own hotkey, label letters, size and colors
+- Your own hotkey, label letters, size and colors, all in a settings window
 - No dependencies, just a small Swift app in your menu bar
 - English and Japanese
 
@@ -49,13 +49,17 @@ A mouse click, a scroll, or switching apps hides the labels too.
 
 ## Settings
 
-Click the paw in the menu bar and choose Open Settings File. Changes apply as soon as you save.
-The file is `~/.config/nekote/config.json`.
+Click the cat ears in the menu bar and choose Settings. Changes apply right away.
+
+For the label letters, pick Recommended, Home row, or Custom to choose your own keys on a keyboard.
+The first keys you pick get the shorter labels.
+
+Everything is saved in `~/.config/nekote/config.json`, so you can edit the file instead. Changes apply as soon as you save.
 
 | Name | Default | |
 | --- | --- | --- |
 | `hotkey` | `double rightcmd` | Or a combination, such as `shift+cmd+space` |
-| `labelCharacters` | `ASDFGHJKL` | The earlier letters get the shorter labels |
+| `labelCharacters` | `FJDKSLAVMEIGH` | The earlier letters get the shorter labels |
 | `label` | | `fontSize`, `textColor`, `typedColor`, `backgroundColor` |
 | `excludedApps` | none | Bundle IDs, such as `com.apple.finder` |
 

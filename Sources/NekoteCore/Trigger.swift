@@ -15,6 +15,14 @@ public enum Trigger: Equatable {
             self = .combination(hotkey)
         }
     }
+
+    /// 設定ファイルに書く形。
+    public var text: String {
+        switch self {
+        case .combination(let hotkey): hotkey.text
+        case .doubleTap(let key): "double \(key.rawValue)"
+        }
+    }
 }
 
 public enum ModifierKey: String, CaseIterable {
@@ -31,6 +39,12 @@ public enum ModifierKey: String, CaseIterable {
         case .leftctrl: 59
         case .rightctrl: 62
         }
+    }
+
+    /// 画面に出す形。
+    public var name: String {
+        let isLeft = rawValue.hasPrefix("left")
+        return (isLeft ? Language.text("Left", "左") : Language.text("Right", "右")) + " " + modifier.symbols
     }
 
     public var modifier: Hotkey.Modifiers {

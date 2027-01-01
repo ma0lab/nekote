@@ -29,6 +29,11 @@ public struct Hotkey: Equatable {
         public static let shift = Modifiers(rawValue: 2)
         public static let option = Modifiers(rawValue: 4)
         public static let control = Modifiers(rawValue: 8)
+
+        public var symbols: String {
+            let all: [(Modifiers, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
+            return all.filter { contains($0.0) }.map(\.1).joined()
+        }
     }
 
     public let keyCode: UInt16
@@ -58,5 +63,26 @@ public struct Hotkey: Equatable {
         guard let keyCode, !modifiers.subtracting(.shift).isEmpty else { return nil }
         self.keyCode = keyCode
         self.modifiers = modifiers
+    }
+
+    /// 実際に押されたキーから作る。起動キーにできない組み合わせなら nil。
+    public init?(keyCode: UInt16, modifiers: Modifiers) {
+        self.init(Self.write(keyCode: keyCode, modifiers: modifiers))
+    }
+
+    /// 設定ファイルに書く形。
+    public var text: String { Self.write(keyCode: keyCode, modifiers: modifiers) }
+
+    /// 画面に出す形。
+    public var symbols: String { modifiers.symbols + Self.name(of: keyCode) }
+
+    private static func name(of keyCode: UInt16) -> String {
+        keyCode == Keys.space ? "Space" : Keys.character(for: keyCode).map(String.init) ?? ""
+    }
+
+    private static func write(keyCode: UInt16, modifiers: Modifiers) -> String {
+        let names: [(Modifiers, String)] = [(.control, "ctrl"), (.option, "option"), (.shift, "shift"), (.command, "cmd")]
+        return (names.filter { modifiers.contains($0.0) }.map(\.1) + [name(of: keyCode).lowercased()])
+            .joined(separator: "+")
     }
 }

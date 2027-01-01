@@ -3,6 +3,7 @@ import Foundation
 /// 設定ファイルの中身。書かれていない項目は、既定の値になる。
 public struct Config: Equatable {
     public struct Label: Codable, Equatable {
+        public static let fontSizes = 6.0...60
         public var fontSize: Double = 12
         public var textColor = "#1C1C1E"
         public var typedColor = "#B08A2E"
@@ -10,7 +11,7 @@ public struct Config: Equatable {
     }
 
     public var hotkey = "double rightcmd"
-    public var labelCharacters = "ASDFGHJKL"
+    public var labelCharacters = LabelPreset.recommended.characters!
     public var label = Label()
     public var excludedApps: [String] = []
 
@@ -44,14 +45,12 @@ public struct Config: Equatable {
         guard Trigger(hotkey) != nil else {
             throw Invalid(message: Language.text("Invalid hotkey: \(hotkey)", "hotkey が正しくありません: \(hotkey)"))
         }
-        let characters = characters
-        guard characters.count > 1, Set(characters).count == characters.count,
-              characters.allSatisfy({ Keys.letters[$0] != nil }) else {
+        guard Self.isValid(labelCharacters: labelCharacters) else {
             throw Invalid(message: Language.text(
                 "labelCharacters needs two or more different letters or digits",
                 "labelCharacters は、重複のない英数字を2文字以上にしてください"))
         }
-        guard (6...60).contains(label.fontSize) else {
+        guard Label.fontSizes.contains(label.fontSize) else {
             throw Invalid(message: Language.text("label.fontSize must be 6 to 60", "label.fontSize は 6〜60 にしてください"))
         }
         for color in [label.textColor, label.typedColor, label.backgroundColor]
@@ -96,5 +95,15 @@ public struct RGB: Equatable {
         red = Double(value >> 16 & 0xFF) / 255
         green = Double(value >> 8 & 0xFF) / 255
         blue = Double(value & 0xFF) / 255
+    }
+
+    public init(red: Double, green: Double, blue: Double) {
+        self.red = min(max(red, 0), 1)
+        self.green = min(max(green, 0), 1)
+        self.blue = min(max(blue, 0), 1)
+    }
+
+    public var hex: String {
+        "#" + [red, green, blue].map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined()
     }
 }

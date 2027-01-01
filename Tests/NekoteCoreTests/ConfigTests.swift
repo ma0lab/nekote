@@ -38,3 +38,30 @@ func 正しくない設定は受け付けない(text: String) {
     ]
     #expect(Layout.arrange(frames) == [3, 1, 0])
 }
+
+@Test func 文字の並びからプリセットを見分ける() {
+    var config = Config()
+    #expect(config.preset == .recommended)
+    config.labelCharacters = "fjdkslagh"
+    #expect(config.preset == .homeRow)
+    config.labelCharacters = "ASDFGHJKL"
+    #expect(config.preset == .custom)
+    for preset in LabelPreset.allCases {
+        if let characters = preset.characters { #expect(Config.isValid(labelCharacters: characters)) }
+    }
+}
+
+@Test func 起動キーを書き出して読み戻せる() {
+    for text in ["shift+cmd+space", "ctrl+option+j", "double rightcmd", "cmd+;"] {
+        #expect(Trigger(text)?.text == text)
+    }
+    #expect(Hotkey("cmd+shift+space")?.symbols == "⇧⌘Space")
+    #expect(Hotkey(keyCode: 49, modifiers: [.shift, .command])?.text == "shift+cmd+space")
+    #expect(Hotkey(keyCode: 38, modifiers: .shift) == nil)
+    #expect(Hotkey(keyCode: 122, modifiers: .command) == nil)
+}
+
+@Test func 色を書き出して読み戻せる() {
+    for hex in ["#1C1C1E", "#FFD54A", "#000000", "#FFFFFF"] { #expect(RGB(hex: hex)?.hex == hex) }
+    #expect(RGB(red: 1.2, green: -0.1, blue: 0.5).hex == "#FF0080")
+}
