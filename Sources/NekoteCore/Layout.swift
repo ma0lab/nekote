@@ -23,6 +23,21 @@ public enum Layout {
         }
     }
 
+    /// スクロールする所。見つかった所を合わせてもウィンドウの1/3に満たなければ、本文が読めていないとみて、ウィンドウを使う。
+    public static func scrollArea(_ areas: [CGRect], window: CGRect?) -> CGRect? {
+        guard let widest = widest(areas) else { return window }
+        guard let window else { return widest }
+        let found = areas.reduce(widest) { $0.union($1) }
+        return found.area * 3 < window.area ? window : widest
+    }
+
+    /// いちばん広く見えている画面に収まる部分。どの画面にも見えていなければ nil。
+    public static func visiblePart(of frame: CGRect, on screens: [CGRect]) -> CGRect? {
+        widest(screens.map { $0.intersection(frame) }.filter { !$0.isEmpty })
+    }
+
+    static func widest(_ frames: [CGRect]) -> CGRect? { frames.max { $0.area < $1.area } }
+
     private struct Cell: Hashable {
         let x, y: Int
 
@@ -39,4 +54,8 @@ public enum Layout {
             (-1...1).flatMap { dx in (-1...1).map { dy in Cell(x: x + dx, y: y + dy) } }
         }
     }
+}
+
+private extension CGRect {
+    var area: CGFloat { width * height }
 }

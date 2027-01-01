@@ -21,6 +21,6 @@ func ほかの修飾キーがあればShiftがあっても横取りしない(mod
     for flags in [CGEventFlags(), .maskShift] {
         #expect(KeyCapture.Key(keyCode: Keys.escape, flags: flags) == .escape)
         #expect(KeyCapture.Key(keyCode: Keys.delete, flags: flags) == .delete)
-        #expect(KeyCapture.Key(keyCode: Keys.space, flags: flags) == .other)
+        #expect(KeyCapture.Key(keyCode: Keys.space, flags: flags) == .space)
     }
 }

@@ -9,3 +9,10 @@ import Testing
 @Test func 右クリックは右ボタンを押して離す() {
     #expect(Mouse.events(for: .right) == [.mouseMoved, .rightMouseDown, .rightMouseUp])
 }
+
+@Test func 右と下へのスクロールはホイールの負の向きになる() throws {
+    let event = try #require(Mouse.scrollEvent(x: 3, y: 20))
+    #expect(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == -20)
+    #expect(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2) == -3)
+    #expect(event.flags.isDisjoint(with: .maskShift))
+}

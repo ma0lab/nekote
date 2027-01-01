@@ -6,6 +6,9 @@ import NekoteCore
 struct TargetCollector {
     struct Outcome {
         var candidates: [Candidate] = []
+        /// スクロールできる所。見えている範囲だけ。
+        var scrollAreas: [CGRect] = []
+        var window: CGRect?
         var visited = 0
         var hitLimit = false
     }
@@ -27,7 +30,8 @@ struct TargetCollector {
     ]
     private static let pressActions: Set<String> = ["AXPress", "AXOpen", "AXPick"]
     /// 中身がはみ出しても見えない入れ物。
-    private static let clipping: Set<String> = ["AXWindow", "AXScrollArea", "AXWebArea"]
+    private static let clipping = scrolling.union(["AXWindow"])
+    private static let scrolling: Set<String> = ["AXScrollArea", "AXWebArea"]
     /// 中を読むとメニューが開いてしまうものと、行と中身が重なるもの。
     private static let closed: Set<String> = ["AXMenuBarItem", "AXMenu", "AXColumn", "AXScrollBar"]
 
@@ -80,6 +84,8 @@ struct TargetCollector {
                 return
             }
             if Self.clipping.contains(role) { visible = shown }
+            if Self.scrolling.contains(role) { outcome.scrollAreas.append(shown) }
+            if role == kAXWindowRole { outcome.window = shown }
             // ウィンドウの題名の文字は、押せると申告していても、何も起きない
             let isTitle = isInWindow && role == "AXStaticText"
             if !isTitle, let kind = kind(of: element, role: role, subrole: subrole) {
