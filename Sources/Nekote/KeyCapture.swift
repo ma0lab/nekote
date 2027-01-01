@@ -3,10 +3,25 @@ import NekoteCore
 
 /// ラベルを出している間だけ、キー入力を横取りする。日本語入力より手前で受け取る。
 final class KeyCapture {
-    enum Key {
-        case character(Character), delete, escape, other
+    enum Key: Equatable {
+        case character(Character, isShifted: Bool)
+        case delete, escape, other
         /// ⌘ などと一緒に押されたキー。横取りせず、そのまま通す。
         case shortcut(keyCode: UInt16)
+
+        init(keyCode: UInt16, flags: CGEventFlags) {
+            if !flags.isDisjoint(with: [.maskCommand, .maskControl, .maskAlternate]) {
+                self = .shortcut(keyCode: keyCode)
+            } else if keyCode == Keys.escape {
+                self = .escape
+            } else if keyCode == Keys.delete {
+                self = .delete
+            } else if let character = Keys.character(for: keyCode) {
+                self = .character(character, isShifted: flags.contains(.maskShift))
+            } else {
+                self = .other
+            }
+        }
     }
 
     private let onKey: (Key) -> Void
@@ -45,17 +60,14 @@ final class KeyCapture {
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
         if type == .keyUp { return swallowed.remove(keyCode) == nil ? pass : nil }
 
-        if !event.flags.isDisjoint(with: [.maskCommand, .maskControl, .maskAlternate]) {
-            emit(.shortcut(keyCode: keyCode))
+        let key = Key(keyCode: keyCode, flags: event.flags)
+        if case .shortcut = key {
+            emit(key)
             return pass
         }
         swallowed.insert(keyCode)
-        if event.getIntegerValueField(.keyboardEventAutorepeat) != 0, keyCode != Keys.delete { return nil }
-        switch keyCode {
-        case Keys.escape: emit(.escape)
-        case Keys.delete: emit(.delete)
-        default: emit(Keys.character(for: keyCode).map(Key.character) ?? .other)
-        }
+        if event.getIntegerValueField(.keyboardEventAutorepeat) != 0, key != .delete { return nil }
+        emit(key)
         return nil
     }
 

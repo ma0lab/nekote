@@ -20,6 +20,9 @@ final class DoubleTapMonitor {
         if let monitor { NSEvent.removeMonitor(monitor) }
     }
 
+    /// 横取りされたキーには気づけないので、受け取った側から知らせてもらう。
+    func reset() { tap.reset() }
+
     private func handle(_ event: NSEvent) {
         guard event.type == .flagsChanged, event.keyCode == key.keyCode else { return tap.reset() }
         let held = Hotkey.Modifiers(event.modifierFlags)

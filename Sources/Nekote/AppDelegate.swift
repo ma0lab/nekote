@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
 
         hotkey.onPress = { [hints] in hints.toggle() }
+        hints.onKey = { [weak self] in self?.doubleTap?.reset() }
         store.onChange = { [weak self] in
             self?.settings.model.apply($0)
             self?.apply($0)
