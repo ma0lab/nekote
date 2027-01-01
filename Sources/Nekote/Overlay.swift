@@ -31,7 +31,7 @@ final class Overlay {
             panel.ignoresMouseEvents = true
             panel.animationBehavior = .none
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-            let view = LabelView(items: local, style: style)
+            let view = LabelView(items: local, style: style, bounds: CGRect(origin: .zero, size: area.size))
             panel.contentView = view
             panel.setFrame(screen.frame, display: true)
             panel.orderFrontRegardless()
@@ -57,17 +57,30 @@ enum LabelShape {
     static let paddingY: CGFloat = 1
     static let cornerRadius: CGFloat = 4
     static let borderOpacity: CGFloat = 0.35
+
+    static func font(size: Double) -> NSFont { .monospacedSystemFont(ofSize: size, weight: .bold) }
+
+    static func size(of text: String, font: NSFont) -> CGSize {
+        let size = (text as NSString).size(withAttributes: [.font: font])
+        return CGSize(width: size.width + paddingX * 2, height: size.height + paddingY * 2)
+    }
 }
 
 private final class LabelView: NSView {
     var typed = ""
-    private let items: [Overlay.Item]
+    private let labels: [(text: String, box: CGRect)]
     private let font: NSFont
     private let text, typedText, background: NSColor
 
-    init(items: [Overlay.Item], style: Config.Label) {
-        self.items = items
-        font = .monospacedSystemFont(ofSize: style.fontSize, weight: .bold)
+    init(items: [Overlay.Item], style: Config.Label, bounds: CGRect) {
+        let font = LabelShape.font(size: style.fontSize)
+        // 等幅なので、大きさは文字数で決まる
+        let sizeByLength = Dictionary(items.map { ($0.label.count, $0.label) }, uniquingKeysWith: { first, _ in first })
+            .mapValues { LabelShape.size(of: $0, font: font) }
+        let sizes = items.map { sizeByLength[$0.label.count]! }
+        let boxes = style.position.place(sizes, on: items.map(\.frame), in: bounds)
+        labels = zip(items, boxes).map { ($0.label, $1) }
+        self.font = font
         text = NSColor(hex: style.textColor)
         typedText = NSColor(hex: style.typedColor)
         background = NSColor(hex: style.backgroundColor)
@@ -79,27 +92,18 @@ private final class LabelView: NSView {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        for item in items where item.label.hasPrefix(typed) {
+        for label in labels where label.text.hasPrefix(typed) {
             let string = NSMutableAttributedString(
-                string: item.label, attributes: [.font: font, .foregroundColor: text])
+                string: label.text, attributes: [.font: font, .foregroundColor: text])
             string.addAttribute(.foregroundColor, value: typedText, range: NSRange(location: 0, length: typed.count))
             let size = string.size()
-            var box = CGRect(x: item.frame.minX - LabelShape.paddingX,
-                             y: item.frame.midY - size.height / 2 - LabelShape.paddingY,
-                             width: size.width + LabelShape.paddingX * 2, height: size.height + LabelShape.paddingY * 2)
-            // 小さな部品では中央に、大きな部品では左端に置く
-            if item.frame.width < box.width * 2 { box.origin.x = item.frame.midX - box.width / 2 }
-            box.origin.x = min(max(box.minX, 0), bounds.maxX - box.width)
-            box.origin.y = min(max(box.minY, 0), bounds.maxY - box.height)
-            box = box.integral
-
-            let shape = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5),
+            let shape = NSBezierPath(roundedRect: label.box.insetBy(dx: 0.5, dy: 0.5),
                                      xRadius: LabelShape.cornerRadius, yRadius: LabelShape.cornerRadius)
             background.setFill()
             shape.fill()
             text.withAlphaComponent(LabelShape.borderOpacity).setStroke()
             shape.stroke()
-            string.draw(at: CGPoint(x: box.midX - size.width / 2, y: box.midY - size.height / 2))
+            string.draw(at: CGPoint(x: label.box.midX - size.width / 2, y: label.box.midY - size.height / 2))
         }
     }
 }

@@ -14,7 +14,7 @@ And no mouse survives a cat.
 - Works in native apps, Electron apps and Chrome, with nothing to set up per app
 - Labels use the keys your fingers reach most easily, or the ones you pick
 - Works the same while you're typing in Japanese
-- Your own hotkey, label letters, size and colors, all in a settings window
+- Your own hotkey, label letters, size, position and colors, all in a settings window
 - No dependencies, just a small Swift app in your menu bar
 - English and Japanese
 
@@ -60,7 +60,7 @@ Everything is saved in `~/.config/nekote/config.json`, so you can edit the file 
 | --- | --- | --- |
 | `hotkey` | `double rightcmd` | Or a combination, such as `shift+cmd+space` |
 | `labelCharacters` | `FJDKSLAVMEIGH` | The earlier letters get the shorter labels |
-| `label` | | `fontSize`, `textColor`, `typedColor`, `backgroundColor` |
+| `label` | | `fontSize`, `textColor`, `typedColor`, `backgroundColor`, `position` (`topLeft`, `topRight`, `bottomLeft` or `bottomRight`) |
 | `excludedApps` | none | Bundle IDs, such as `com.apple.finder` |
 
 For a double tap, pick one of `leftcmd`, `rightcmd`, `leftshift`, `rightshift`, `leftoption`, `rightoption`, `leftctrl` or `rightctrl`.

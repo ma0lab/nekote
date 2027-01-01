@@ -8,6 +8,7 @@ public struct Config: Equatable {
         public var textColor = "#1C1C1E"
         public var typedColor = "#B08A2E"
         public var backgroundColor = "#FFD54A"
+        public var position = LabelPosition.topLeft
     }
 
     public var hotkey = "double rightcmd"
@@ -26,6 +27,8 @@ public struct Config: Equatable {
         let config: Config
         do {
             config = try JSONDecoder().decode(Config.self, from: data)
+        } catch let error as Invalid {
+            throw error
         } catch {
             throw Invalid(message: Language.text("The settings file isn't valid JSON", "設定ファイルの書き方が正しくありません"))
         }
@@ -82,6 +85,14 @@ extension Config.Label {
         textColor = try values.decodeIfPresent(String.self, forKey: .textColor) ?? textColor
         typedColor = try values.decodeIfPresent(String.self, forKey: .typedColor) ?? typedColor
         backgroundColor = try values.decodeIfPresent(String.self, forKey: .backgroundColor) ?? backgroundColor
+        if let name = try values.decodeIfPresent(String.self, forKey: .position) {
+            guard let position = LabelPosition(rawValue: name) else {
+                let names = LabelPosition.allCases.map(\.rawValue).joined(separator: ", ")
+                throw Config.Invalid(message: Language.text(
+                    "label.position must be one of \(names)", "label.position は \(names) のどれかにしてください"))
+            }
+            self.position = position
+        }
     }
 }
 
