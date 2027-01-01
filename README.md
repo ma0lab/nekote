@@ -13,7 +13,7 @@ And no mouse survives a cat.
 - Labels for buttons, links, text fields and the menu bar of the app in front
 - Works in native apps, Electron apps and Chrome, with nothing to set up per app
 - Labels use the keys your fingers reach most easily, or the ones you pick
-- W, A, S and D work as arrow keys in menus you open with a label
+- W, A, S and D scroll the page, and work as arrow keys in menus you open with a label
 - Works the same while you're typing in Japanese
 - Your own hotkey, label letters, size, position and colors, all in a settings window
 - No dependencies, just a small Swift app in your menu bar
@@ -21,7 +21,8 @@ And no mouse survives a cat.
 
 ## Not yet
 
-- No scrolling or search
+- No search
+- Scrolling picks the widest area in the window, so you can't choose a sidebar yet
 - No labels for the icons on the right side of the menu bar
 - Some websites draw their own dropdowns, and W, A, S and D don't work in all of them
 - W, A, S and D stay letters in menus with a search field, such as Help
@@ -48,9 +49,13 @@ It's made for macOS 14 or later, but I've only tried it on macOS 27.
 | Shift with the last letter | Right-click it |
 | W, A, S, D | Up, left, down and right, while a menu you opened with a label is showing |
 | Delete | Take back a letter |
-| Esc | Hide labels |
+| Space, while labels are showing | Start scrolling |
+| W, A, S, D | Scroll up, left, down and right. Hold to keep going. Hold Shift first to jump half a page |
+| Esc | Hide labels, or stop scrolling |
 
 A mouse click, a scroll, or switching apps hides the labels too.
+While you're scrolling, a small WASD label stays on screen, and other keys do nothing.
+A click, switching apps, or a shortcut such as ⌘C stops scrolling too. Show the labels again to go straight back to clicking.
 
 ## Settings
 
@@ -73,7 +78,7 @@ For a double tap, pick one of `leftcmd`, `rightcmd`, `leftshift`, `rightshift`, 
 ## Privacy
 
 Nekote never goes online.
-It takes your keystrokes only while labels are showing, and for about two seconds after you pick one. If a menu opens, it keeps taking them until the menu closes.
+It takes your keystrokes only while labels are showing or you're scrolling, and for about two seconds after you pick a label. If a menu opens, it keeps taking them until the menu closes.
 It never writes down what you typed.
 Its log has just the app's bundle ID, counts, sizes and timings.
 

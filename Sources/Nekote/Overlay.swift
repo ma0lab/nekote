@@ -11,11 +11,8 @@ final class Overlay {
     private let panels: [(panel: NSPanel, view: LabelView)]
 
     init(items: [Item], style: Config.Label) {
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         panels = NSScreen.screens.compactMap { screen in
-            // アクセシビリティの座標（左上が原点）での、この画面の範囲
-            let area = CGRect(x: screen.frame.minX, y: primaryHeight - screen.frame.maxY,
-                              width: screen.frame.width, height: screen.frame.height)
+            let area = screen.accessibilityFrame
             let local = items
                 .filter { area.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
                 .map { Item(label: $0.label, frame: $0.frame.offsetBy(dx: -area.minX, dy: -area.minY)) }
@@ -105,6 +102,14 @@ private final class LabelView: NSView {
             shape.stroke()
             string.draw(at: CGPoint(x: label.box.midX - size.width / 2, y: label.box.midY - size.height / 2))
         }
+    }
+}
+
+extension NSScreen {
+    /// アクセシビリティの座標（左上が原点）での、この画面の範囲
+    var accessibilityFrame: CGRect {
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        return CGRect(x: frame.minX, y: primaryHeight - frame.maxY, width: frame.width, height: frame.height)
     }
 }
 

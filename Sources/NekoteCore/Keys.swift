@@ -1,4 +1,4 @@
-import Foundation
+import CoreGraphics
 
 /// キーの物理的な位置（キーコード）と名前の対応。入力ソースに左右されない。
 public enum Keys {
@@ -16,6 +16,10 @@ public enum Keys {
     static let closing: Set<UInt16> = [36, 76, space, escape]
     /// W・A・S・D と、上・左・下・右の矢印キー
     static let arrows: [UInt16: UInt16] = [13: 126, 0: 123, 1: 125, 2: 124]
+    /// W・A・S・D と、スクロールする向き（右と下が正）
+    static let directions: [UInt16: CGVector] = [
+        13: CGVector(dx: 0, dy: -1), 0: CGVector(dx: -1, dy: 0), 1: CGVector(dx: 0, dy: 1), 2: CGVector(dx: 1, dy: 0),
+    ]
 
     private static let characters = Dictionary(uniqueKeysWithValues: letters.map { ($1, $0) })
 
