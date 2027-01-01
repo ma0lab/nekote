@@ -22,8 +22,8 @@ final class DoubleTapMonitor {
 
     private func handle(_ event: NSEvent) {
         guard event.type == .flagsChanged, event.keyCode == key.keyCode else { return tap.reset() }
-        let held = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        if held == flag {
+        let held = Hotkey.Modifiers(event.modifierFlags)
+        if held == key.modifier {
             tap.press(at: event.timestamp)
         } else if !held.isEmpty {
             tap.reset()
@@ -31,13 +31,14 @@ final class DoubleTapMonitor {
             onDoubleTap()
         }
     }
+}
 
-    private var flag: NSEvent.ModifierFlags {
-        switch key.modifier {
-        case .command: .command
-        case .shift: .shift
-        case .option: .option
-        default: .control
-        }
+extension Hotkey.Modifiers {
+    init(_ flags: NSEvent.ModifierFlags) {
+        self = []
+        if flags.contains(.command) { insert(.command) }
+        if flags.contains(.shift) { insert(.shift) }
+        if flags.contains(.option) { insert(.option) }
+        if flags.contains(.control) { insert(.control) }
     }
 }

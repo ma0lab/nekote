@@ -8,6 +8,7 @@ let package = Package(
         .target(name: "NekoteCore"),
         .executableTarget(name: "Nekote", dependencies: ["NekoteCore"]),
         .testTarget(name: "NekoteCoreTests", dependencies: ["NekoteCore"]),
+        .testTarget(name: "NekoteTests", dependencies: ["Nekote", "NekoteCore"]),
     ],
     swiftLanguageModes: [.v5]
 )

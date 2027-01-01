@@ -40,7 +40,7 @@ final class HintController {
         if session != nil { return cancel("起動キー") }
         guard Accessibility.isTrusted else { return Accessibility.requestPermission() }
         guard let app = NSWorkspace.shared.frontmostApplication,
-              !config.excludedApps.contains(app.bundleIdentifier ?? "") else { return }
+              app != .current, !config.excludedApps.contains(app.bundleIdentifier ?? "") else { return }
         // パスワード欄の入力中は、キーを受け取れず、ラベルを消せなくなる
         guard !IsSecureEventInputEnabled(),
               let keys = KeyCapture(onKey: { [weak self] in self?.handle($0) }) else { return NSSound.beep() }
@@ -72,6 +72,7 @@ final class HintController {
     }
 
     private func wake(_ app: NSRunningApplication) {
+        guard app != .current else { return }
         queue.async { Accessibility.wake(app) }
     }
 
