@@ -3,7 +3,7 @@
 Your hands are on the keyboard. The button you want is way over there.
 
 Tap the right Command key twice, and every button on screen gets a label.
-Type the label, and Nekote clicks it for you. Hold Shift, and it right-clicks.
+Type the label, and Nekote clicks it for you. Hold Shift, and it right-clicks. Type the last letter twice, and it double-clicks.
 
 *Nekote* is Japanese for "cat's paw". When you're too busy, you say you'd even borrow a paw from the cat.
 And no mouse survives a cat.
@@ -48,6 +48,7 @@ It's made for macOS 14 or later, but I've only tried it on macOS 27.
 | Right Command, twice | Show or hide labels |
 | The letters on a label | Click it |
 | Shift with the last letter | Right-click it |
+| The last letter, twice | Double-click it. In a text field, the second one is typed as usual |
 | W, A, S, D | Up, left, down and right, while a menu you opened with a label is showing |
 | Delete | Take back a letter |
 | Tab, while labels are showing | Keep going: new labels appear after each click. Press it again to go back to one click |

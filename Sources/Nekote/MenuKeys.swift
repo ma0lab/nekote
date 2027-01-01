@@ -3,7 +3,7 @@ import ApplicationServices
 import NekoteCore
 import os
 
-/// ラベルで開いたメニューが出ている間だけ、WASD を矢印キーにする。
+/// ラベルを押したあとのキーを受け取る。同じ文字が続けば知らせ、開いたメニューが出ている間は WASD を矢印キーにする。
 final class MenuKeys {
     /// 押してから、メニューが開くのを待つ時間（秒）
     private static let openLimit: TimeInterval = 2
@@ -23,6 +23,8 @@ final class MenuKeys {
     private var filter = MenuKeyFilter()
     /// 見守っている間だけある
     private var watch: MenuWatch?
+    /// 次のキーが打たれるまでの間だけある。action は、2回目が打たれたときにすること。
+    private var secondPress: (press: SecondPress, action: () -> Void)?
     private var isStopped = false
     private let queue = DispatchQueue(label: "com.ma0lab.nekote.menu", qos: .userInteractive)
     private let log = Logger(subsystem: "com.ma0lab.nekote", category: "menu")
@@ -48,11 +50,28 @@ final class MenuKeys {
         }
     }
 
+    /// 左クリックを送った直後に呼ぶ。character は、ラベルの最後の文字。time は、それが打たれた時刻。
+    func waitForSecondPress(of character: Character, at time: TimeInterval, then action: @escaping () -> Void) {
+        guard !isStopped else { return }
+        secondPress = (SecondPress(of: character, until: time + NSEvent.doubleClickInterval), action)
+    }
+
+    /// クリックの次に打たれたキーを渡す。ラベルの最後の文字がもう一度打たれたなら、知らせて true を返す。
+    func takeSecondPress(_ key: KeyCapture.Key, at time: TimeInterval) -> Bool {
+        guard let secondPress else { return false }
+        self.secondPress = nil
+        guard case .character(let character, isShifted: false) = key,
+              secondPress.press.matches(character, at: time) else { return false }
+        secondPress.action()
+        return true
+    }
+
     /// 矢印に置き換えたキーが押されていれば、離されるまでキーを受け取り続ける。
     func stop(_ reason: String) {
         guard !isStopped else { return }
         isStopped = true
         watch = nil
+        secondPress = nil
         filter.isEnabled = false
         if let observer {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
@@ -87,7 +106,10 @@ final class MenuKeys {
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
     }
 
-    private func handle(_ type: CGEventType, _ event: CGEvent) -> CGEvent? {
+    func handle(_ type: CGEventType, _ event: CGEvent) -> CGEvent? {
+        let time = ProcessInfo.processInfo.systemUptime
+        if type == .keyDown, !event.isRepeat,
+           takeSecondPress(KeyCapture.Key(keyCode: event.keyCode, flags: event.flags), at: time) { return nil }
         let hasModifier = event.flags.hasShortcutModifier
         if type == .keyDown, hasModifier, !event.isRepeat {
             // Spotlight などが開いて、メニューを出したまま入力先が変わることがある
@@ -96,8 +118,7 @@ final class MenuKeys {
             DispatchQueue.main.async { [weak self] in self?.stop("ショートカット") }
         }
         let action = type == .keyUp ? filter.release(event.keyCode) : filter.press(
-            event.keyCode, isRepeat: event.isRepeat, hasModifier: hasModifier,
-            at: ProcessInfo.processInfo.systemUptime)
+            event.keyCode, isRepeat: event.isRepeat, hasModifier: hasModifier, at: time)
         if isStopped, !filter.isReplacing {
             DispatchQueue.main.async { [weak self] in self?.tap = nil }
         }
@@ -116,6 +137,8 @@ final class MenuKeys {
     }
 
     private func didOpen(_ menu: AXUIElement) {
+        // ここからは、メニューの中を動くキーかもしれない
+        secondPress = nil
         queue.async { [weak self] in
             let hasSearch = (try? Self.hasSearchField(menu)) ?? true
             DispatchQueue.main.async { self?.opened(hasSearch: hasSearch) }

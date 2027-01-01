@@ -28,12 +28,13 @@ final class KeyCapture {
         }
     }
 
-    private let onKey: (Key) -> Void
+    /// キーと、打たれた時刻を渡す
+    private let onKey: (Key, TimeInterval) -> Void
     private var tap: KeyTap?
     /// 受け取ったまま、まだ離されていないキー
     private(set) var swallowed: Set<UInt16> = []
 
-    init?(onKey: @escaping (Key) -> Void) {
+    init?(onKey: @escaping (Key, TimeInterval) -> Void) {
         self.onKey = onKey
         tap = KeyTap { [weak self] in self?.handle($0, $1) }
         if tap == nil { return nil }
@@ -58,6 +59,7 @@ final class KeyCapture {
 
     /// 処理の中で自分が止められることがあるので、イベントを返し終えてから伝える。
     private func emit(_ key: Key) {
-        DispatchQueue.main.async { [onKey] in onKey(key) }
+        let time = ProcessInfo.processInfo.systemUptime
+        DispatchQueue.main.async { [onKey] in onKey(key, time) }
     }
 }

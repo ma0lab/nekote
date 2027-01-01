@@ -8,8 +8,9 @@ enum Mouse {
         [.mouseMoved] + (button == .right ? [.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp])
     }
 
-    static func click(at point: CGPoint, button: CGMouseButton) {
-        for type in events(for: button) { post(type, at: point, button: button) }
+    /// count は、続けて押した回数。2なら、直前のクリックと合わせてダブルクリックになる。
+    static func click(at point: CGPoint, button: CGMouseButton, count: Int64 = 1) {
+        for type in events(for: button) { post(type, at: point, button: button, count: count) }
     }
 
     /// 自分が送ったクリックか。ラベルを出している間に届いても、ユーザーの操作とは数えない。
@@ -17,14 +18,14 @@ enum Mouse {
 
     static func move(to point: CGPoint) { post(.mouseMoved, at: point, button: .left) }
 
-    private static func post(_ type: CGEventType, at point: CGPoint, button: CGMouseButton) {
-        event(type, at: point, button: button)?.post(tap: .cghidEventTap)
+    private static func post(_ type: CGEventType, at point: CGPoint, button: CGMouseButton, count: Int64 = 1) {
+        event(type, at: point, button: button, count: count)?.post(tap: .cghidEventTap)
     }
 
-    static func event(_ type: CGEventType, at point: CGPoint, button: CGMouseButton) -> CGEvent? {
+    static func event(_ type: CGEventType, at point: CGPoint, button: CGMouseButton, count: Int64 = 1) -> CGEvent? {
         let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)
         event?.flags = []
-        if type != .mouseMoved { event?.setIntegerValueField(.mouseEventClickState, value: 1) }
+        if type != .mouseMoved { event?.setIntegerValueField(.mouseEventClickState, value: count) }
         event?.setIntegerValueField(.eventSourceUserData, value: mark)
         return event
     }

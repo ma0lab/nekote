@@ -25,3 +25,12 @@ import Testing
     #expect(!Mouse.isOwn(other))
     #expect(!Mouse.isOwn(nil))
 }
+
+@Test func 二回目のクリックはダブルクリックとして届く() throws {
+    for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+        let first = try #require(Mouse.event(type, at: .zero, button: .left))
+        #expect(first.getIntegerValueField(.mouseEventClickState) == 1)
+        let second = try #require(Mouse.event(type, at: .zero, button: .left, count: 2))
+        #expect(second.getIntegerValueField(.mouseEventClickState) == 2)
+    }
+}
