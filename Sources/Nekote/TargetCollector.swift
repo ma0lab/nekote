@@ -43,12 +43,12 @@ struct TargetCollector {
     private mutating func run(pid: pid_t) {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, Float(Self.timeLimit))
-        if let menuBar = element(app, kAXMenuBarAttribute) { visit(menuBar, clip: .infinite, parent: nil) }
-        if let window = element(app, kAXFocusedWindowAttribute) ?? element(app, kAXMainWindowAttribute) {
+        if let menuBar = app.element(kAXMenuBarAttribute) { visit(menuBar, clip: .infinite, parent: nil) }
+        if let window = app.element(kAXFocusedWindowAttribute) ?? app.element(kAXMainWindowAttribute) {
             visit(window, clip: .infinite, parent: nil)
         } else {
             // ウィンドウのない Finder のデスクトップなど
-            for child in children(of: app) where role(of: child) == "AXScrollArea" {
+            for child in app.children where child.role == "AXScrollArea" {
                 visit(child, clip: .infinite, parent: nil)
             }
         }
@@ -140,23 +140,5 @@ struct TargetCollector {
         guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
               AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
         return CGRect(origin: origin, size: extent)
-    }
-
-    private func value(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
-        var value: CFTypeRef?
-        return AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success ? value : nil
-    }
-
-    private func element(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
-        guard let value = value(element, attribute), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-        return (value as! AXUIElement)
-    }
-
-    private func children(of element: AXUIElement) -> [AXUIElement] {
-        value(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
-    }
-
-    private func role(of element: AXUIElement) -> String? {
-        value(element, kAXRoleAttribute) as? String
     }
 }

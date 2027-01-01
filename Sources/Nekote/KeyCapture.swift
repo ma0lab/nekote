@@ -1,7 +1,7 @@
 import AppKit
 import NekoteCore
 
-/// ラベルを出している間だけ、キー入力を横取りする。日本語入力より手前で受け取る。
+/// ラベルを出している間だけ、キー入力を横取りする。
 final class KeyCapture {
     enum Key: Equatable {
         case character(Character, isShifted: Bool)
@@ -10,7 +10,7 @@ final class KeyCapture {
         case shortcut(keyCode: UInt16)
 
         init(keyCode: UInt16, flags: CGEventFlags) {
-            if !flags.isDisjoint(with: [.maskCommand, .maskControl, .maskAlternate]) {
+            if flags.hasShortcutModifier {
                 self = .shortcut(keyCode: keyCode)
             } else if keyCode == Keys.escape {
                 self = .escape
@@ -25,48 +25,28 @@ final class KeyCapture {
     }
 
     private let onKey: (Key) -> Void
-    private var tap: CFMachPort?
-    private var source: CFRunLoopSource?
+    private var tap: KeyTap?
     private var swallowed: Set<UInt16> = []
 
     init?(onKey: @escaping (Key) -> Void) {
         self.onKey = onKey
-        let mask = CGEventMask(1 << CGEventType.keyDown.rawValue | 1 << CGEventType.keyUp.rawValue)
-        tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: mask,
-            callback: { _, type, event, context in
-                Unmanaged<KeyCapture>.fromOpaque(context!).takeUnretainedValue().handle(type, event)
-            },
-            userInfo: Unmanaged.passUnretained(self).toOpaque())
-        guard let tap else { return nil }
-        source = CFMachPortCreateRunLoopSource(nil, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        tap = KeyTap { [weak self] in self?.handle($0, $1) }
+        if tap == nil { return nil }
     }
 
-    func stop() {
-        guard let tap else { return }
-        CGEvent.tapEnable(tap: tap, enable: false)
-        CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-        CFMachPortInvalidate(tap)
-        self.tap = nil
-    }
+    func stop() { tap?.stop() }
 
-    private func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
-        let pass = Unmanaged.passUnretained(event)
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-            return pass
-        }
-        let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-        if type == .keyUp { return swallowed.remove(keyCode) == nil ? pass : nil }
+    private func handle(_ type: CGEventType, _ event: CGEvent) -> CGEvent? {
+        let keyCode = event.keyCode
+        if type == .keyUp { return swallowed.remove(keyCode) == nil ? event : nil }
 
         let key = Key(keyCode: keyCode, flags: event.flags)
         if case .shortcut = key {
             emit(key)
-            return pass
+            return event
         }
         swallowed.insert(keyCode)
-        if event.getIntegerValueField(.keyboardEventAutorepeat) != 0, key != .delete { return nil }
+        if event.isRepeat, key != .delete { return nil }
         emit(key)
         return nil
     }

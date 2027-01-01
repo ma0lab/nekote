@@ -12,6 +12,10 @@ public enum Keys {
     public static let space: UInt16 = 49
     public static let escape: UInt16 = 53
     public static let delete: UInt16 = 51
+    /// メニューで、決定か取り消しになるキー（return・テンキーの enter・space・esc）
+    static let closing: Set<UInt16> = [36, 76, space, escape]
+    /// W・A・S・D と、上・左・下・右の矢印キー
+    static let arrows: [UInt16: UInt16] = [13: 126, 0: 123, 1: 125, 2: 124]
 
     private static let characters = Dictionary(uniqueKeysWithValues: letters.map { ($1, $0) })
 

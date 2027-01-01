@@ -12,6 +12,7 @@ final class HintController {
     private struct Session {
         let id = UUID()
         let keys: KeyCapture
+        let menuKeys: MenuKeys
         /// 部品を集め終わる前に打たれたキー
         var pending: [KeyCapture.Key] = []
         var shown: Shown?
@@ -24,6 +25,8 @@ final class HintController {
     }
 
     private var session: Session?
+    /// 最後に押したラベルで開いたメニュー
+    private var menuKeys: MenuKeys?
     private var monitor: Any?
     private let queue = DispatchQueue(label: "com.ma0lab.nekote.collect", qos: .userInteractive)
     private let log = Logger(subsystem: "com.ma0lab.nekote", category: "hints")
@@ -33,12 +36,14 @@ final class HintController {
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] note in
             self?.cancel("アプリの切り替え")
+            self?.menuKeys?.stop("アプリの切り替え")
             if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication { self?.wake(app) }
         }
         if let app = NSWorkspace.shared.frontmostApplication { wake(app) }
     }
 
     func toggle() {
+        menuKeys?.stop("起動キー")
         if session != nil { return cancel("起動キー") }
         guard Accessibility.isTrusted else { return Accessibility.requestPermission() }
         guard let app = NSWorkspace.shared.frontmostApplication,
@@ -50,14 +55,14 @@ final class HintController {
                   self?.handle($0)
               }) else { return NSSound.beep() }
 
-        let session = Session(keys: keys)
+        let pid = app.processIdentifier
+        let session = Session(keys: keys, menuKeys: MenuKeys(pid: pid))
         self.session = session
         monitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
         ) { [weak self] in self?.cancel("マウス操作 \($0.type.rawValue)") }
 
         let started = ContinuousClock.now
-        let pid = app.processIdentifier
         let name = app.bundleIdentifier ?? "?"
         queue.async { [weak self] in
             // 前面に来たときには、まだ許可がなかったかもしれない
@@ -116,7 +121,9 @@ final class HintController {
         case .character(let character, let isShifted):
             if case .matched(let index) = shown.input.type(character) {
                 let frame = shown.frames[index]
+                menuKeys = session?.menuKeys
                 cancel("決定 \(Int(frame.width))x\(Int(frame.height))")
+                menuKeys?.start()
                 // ラベルの最後の文字を Shift と一緒に打ったら、右クリック
                 return Mouse.click(at: CGPoint(x: frame.midX, y: frame.midY), button: isShifted ? .right : .left)
             }
