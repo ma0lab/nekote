@@ -73,11 +73,28 @@ func 決定や取り消しの直後は文字のまま通す(key: UInt16) {
 @Test func 置き換えたキーが押されているかが分かる() {
     var open = filter(isEnabled: true)
     _ = open.press(f)
-    #expect(!open.isReplacing)
+    #expect(!open.isHolding)
     _ = open.press(s)
     _ = open.press(d)
     _ = open.release(s)
-    #expect(open.isReplacing)
+    #expect(open.isHolding)
     _ = open.release(d)
-    #expect(!open.isReplacing)
+    #expect(!open.isHolding)
+}
+
+@Test func 捨てたキーは離すまで受け取り続ける() {
+    var open = filter(isEnabled: true)
+    #expect(open.press(f, isRepeat: true) == .drop)
+    open.isEnabled = false
+    #expect(open.isHolding)
+    #expect(open.press(f, isRepeat: true) == .drop)
+    #expect(open.release(f) == .pass)
+    #expect(!open.isHolding)
+}
+
+@Test func 新しいキーを打つと捨てたキーを忘れる() {
+    var open = filter(isEnabled: false)
+    #expect(open.press(f, isRepeat: true) == .drop)
+    #expect(open.press(enter) == .pass)
+    #expect(!open.isHolding)
 }

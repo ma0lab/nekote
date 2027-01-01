@@ -77,7 +77,7 @@ final class HintController {
               app != .current, !config.excludedApps.contains(app.bundleIdentifier ?? "") else { return }
         // パスワード欄の入力中は、キーを受け取れず、ラベルを消せなくなる
         guard !IsSecureEventInputEnabled(),
-              let keys = KeyCapture(onKey: { [weak self] in
+              let keys = KeyCapture(commandKeys: config.commandClickKeys, onKey: { [weak self] in
                   self?.onKey()
                   self?.handle($0, at: $1)
               }) else { return NSSound.beep() }
@@ -206,10 +206,9 @@ final class HintController {
         switch key {
         case .delete: shown.input.deleteLast()
         case .space: return scroll(Layout.scrollAreas(shown.scrollAreas, window: shown.window))
-        case .character(let character, let isShifted):
+        case .character(let character, let modifier):
             if case .matched(let index) = shown.input.type(character) {
-                // ラベルの最後の文字を Shift と一緒に打ったら、右クリック
-                return press(shown.targets[index], button: isShifted ? .right : .left, character: character, at: time)
+                return press(shown.targets[index], modifier: modifier, character: character, at: time)
             }
         case .tab: session?.isRepeating.toggle()
         default: return
@@ -218,10 +217,13 @@ final class HintController {
         shown.overlay.update(typed: shown.input.typed, isInverted: session?.isRepeating == true)
     }
 
-    /// character は、ラベルの最後の文字。time は、それが打たれた時刻。
-    private func press(_ target: Target, button: CGMouseButton, character: Character, at time: TimeInterval) {
+    /// character は、ラベルの最後の文字。modifier と time は、それと一緒に押されていたキーと、打たれた時刻。
+    private func press(
+        _ target: Target, modifier: KeyCapture.Modifier?, character: Character, at time: TimeInterval
+    ) {
         guard let session else { return }
         let frame = target.frame, focusedInput = session.focusedInput
+        let button: CGMouseButton = modifier == .shift ? .right : .left
         menuKeys?.stop("次のラベル")
         menuKeys = session.menuKeys
         cancel("決定 \(Int(frame.width))x\(Int(frame.height))")
@@ -230,9 +232,9 @@ final class HintController {
         if continues { menuKeys?.onOpen = { [weak self] in self?.pauseForMenu() } }
         menuKeys?.start()
         let point = CGPoint(x: frame.midX, y: frame.midY)
-        Mouse.click(at: point, button: button)
+        Mouse.click(at: point, button: button, flags: modifier == .command ? .maskCommand : [])
         // 入力欄では、続けて打った文字をそのまま入れる
-        if button == .left, !target.isInput {
+        if modifier == nil, !target.isInput {
             menuKeys?.waitForSecondPress(of: character, at: time) { [weak self] in
                 self?.log.notice("ダブルクリック")
                 Mouse.click(at: point, button: .left, count: 2)

@@ -34,3 +34,10 @@ import Testing
         #expect(second.getIntegerValueField(.mouseEventClickState) == 2)
     }
 }
+
+@Test func 修飾キーは頼んだときだけクリックに付く() throws {
+    for type in Mouse.events(for: .left) {
+        #expect(try #require(Mouse.event(type, at: .zero, button: .left)).flags.isEmpty)
+        #expect(try #require(Mouse.event(type, at: .zero, button: .left, flags: .maskCommand)).flags == .maskCommand)
+    }
+}

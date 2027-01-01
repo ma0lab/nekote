@@ -14,19 +14,26 @@ public struct MenuKeyFilter {
     private var pausedUntil: TimeInterval = 0
     /// 押されているキーと、代わりに送ったキー
     private var held: [UInt16: UInt16] = [:]
+    /// 繰り返しを捨てたキー。離されるまで覚えておく。
+    private var dropped: Set<UInt16> = []
 
     public init() {}
 
-    /// 矢印に置き換えたキーが、まだ押されている。
-    public var isReplacing: Bool { held.contains { $0.key != $0.value } }
+    /// 矢印に置き換えたキーか、捨てているキーが、まだ押されている。今やめると、続きがアプリに届いてしまう。
+    public var isHolding: Bool { !dropped.isEmpty || held.contains { $0.key != $0.value } }
 
     public mutating func press(_ keyCode: UInt16, isRepeat: Bool, hasModifier: Bool, at time: TimeInterval) -> Action {
         if isRepeat {
             // 初めから押されているのは、ラベルの最後の文字
-            guard let sent = held[keyCode] else { return .drop }
+            guard let sent = held[keyCode] else {
+                dropped.insert(keyCode)
+                return .drop
+            }
             if sent == keyCode { return .pass }
             return isEnabled && time >= pausedUntil ? .replace(sent) : .drop
         }
+        // 離したことが届かなくても、新しいキーが打たれれば、前のキーの繰り返しは止まっている
+        dropped = []
         held[keyCode] = keyCode
         guard isEnabled, !hasModifier else { return .pass }
         if Keys.closing.contains(keyCode) { pausedUntil = time + Self.pause }
@@ -36,6 +43,7 @@ public struct MenuKeyFilter {
     }
 
     public mutating func release(_ keyCode: UInt16) -> Action {
+        dropped.remove(keyCode)
         guard let sent = held.removeValue(forKey: keyCode), sent != keyCode else { return .pass }
         return .replace(sent)
     }

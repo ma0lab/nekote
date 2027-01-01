@@ -25,22 +25,22 @@ func 置き換えたイベントは本物の矢印キーと同じ形になる(is
 @Test func ラベルの最後の文字をもう一度打つと一度だけ知らせる() {
     let keys = MenuKeys(pid: getpid())
     var count = 0
-    #expect(!keys.takeSecondPress(.character("J", isShifted: false), at: 10), "クリックの前")
+    #expect(!keys.takeSecondPress(.character("J", nil), at: 10), "クリックの前")
 
     keys.waitForSecondPress(of: "J", at: 10) { count += 1 }
-    #expect(keys.takeSecondPress(.character("J", isShifted: false), at: 10.1))
-    #expect(!keys.takeSecondPress(.character("J", isShifted: false), at: 10.1))
+    #expect(keys.takeSecondPress(.character("J", nil), at: 10.1))
+    #expect(!keys.takeSecondPress(.character("J", nil), at: 10.1))
     #expect(count == 1)
 }
 
-@Test(arguments: [.character("F", isShifted: false), .character("J", isShifted: true), .escape, .shortcut(keyCode: j)]
+@Test(arguments: [.character("F", nil), .character("J", .shift), .character("J", .command), .escape, .shortcut(keyCode: j)]
     as [KeyCapture.Key])
 func 間に別のキーを打ったら二回目とみなさない(key: KeyCapture.Key) {
     let keys = MenuKeys(pid: getpid())
     var count = 0
     keys.waitForSecondPress(of: "J", at: 10) { count += 1 }
     #expect(!keys.takeSecondPress(key, at: 10.1))
-    #expect(!keys.takeSecondPress(.character("J", isShifted: false), at: 10.1))
+    #expect(!keys.takeSecondPress(.character("J", nil), at: 10.1))
     #expect(count == 0)
 }
 
@@ -49,7 +49,7 @@ func 間に別のキーを打ったら二回目とみなさない(key: KeyCaptur
     var count = 0
     keys.waitForSecondPress(of: "J", at: 10) { count += 1 }
     keys.stop("テスト")
-    #expect(!keys.takeSecondPress(.character("J", isShifted: false), at: 10.1))
+    #expect(!keys.takeSecondPress(.character("J", nil), at: 10.1))
     #expect(count == 0)
 }
 
@@ -57,7 +57,7 @@ func 間に別のキーを打ったら二回目とみなさない(key: KeyCaptur
     let keys = MenuKeys(pid: getpid())
     var count = 0
     keys.waitForSecondPress(of: "J", at: 10) { count += 1 }
-    #expect(!keys.takeSecondPress(.character("J", isShifted: false), at: 10 + NSEvent.doubleClickInterval + 0.1))
+    #expect(!keys.takeSecondPress(.character("J", nil), at: 10 + NSEvent.doubleClickInterval + 0.1))
     #expect(count == 0)
 }
 
@@ -76,4 +76,12 @@ func 間に別のキーを打ったら二回目とみなさない(key: KeyCaptur
     #expect(keys.handle(.keyDown, event) == nil, "アプリには届けない")
     _ = keys.handle(.keyDown, event)
     #expect(count == 1)
+}
+
+@Test func Commandを押したままの繰り返しはアプリに届けない() throws {
+    let keys = MenuKeys(pid: getpid())
+    let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: j, keyDown: true))
+    event.flags = .maskCommand
+    event.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+    #expect(keys.handle(.keyDown, event) == nil)
 }

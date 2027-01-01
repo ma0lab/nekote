@@ -60,13 +60,13 @@ final class MenuKeys {
     func takeSecondPress(_ key: KeyCapture.Key, at time: TimeInterval) -> Bool {
         guard let secondPress else { return false }
         self.secondPress = nil
-        guard case .character(let character, isShifted: false) = key,
+        guard case .character(let character, nil) = key,
               secondPress.press.matches(character, at: time) else { return false }
         secondPress.action()
         return true
     }
 
-    /// 矢印に置き換えたキーが押されていれば、離されるまでキーを受け取り続ける。
+    /// 矢印に置き換えたキーか、捨てているキーが押されていれば、離されるまでキーを受け取り続ける。
     func stop(_ reason: String) {
         guard !isStopped else { return }
         isStopped = true
@@ -77,7 +77,7 @@ final class MenuKeys {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
         }
         observer = nil
-        if !filter.isReplacing { tap = nil }
+        if !filter.isHolding { tap = nil }
         log.notice("終わった: \(reason, privacy: .public)")
     }
 
@@ -119,7 +119,7 @@ final class MenuKeys {
         }
         let action = type == .keyUp ? filter.release(event.keyCode) : filter.press(
             event.keyCode, isRepeat: event.isRepeat, hasModifier: hasModifier, at: time)
-        if isStopped, !filter.isReplacing {
+        if isStopped, !filter.isHolding {
             DispatchQueue.main.async { [weak self] in self?.tap = nil }
         }
         switch action {
