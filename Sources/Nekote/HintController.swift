@@ -58,12 +58,13 @@ final class HintController {
             // 前面に来たときには、まだ許可がなかったかもしれない
             Accessibility.wake(app)
             let outcome = TargetCollector.collect(pid: pid)
+            let frames = Targets.select(outcome.candidates).map { outcome.candidates[$0].frame }
             let collected = ContinuousClock.now
             DispatchQueue.main.async {
                 guard let self, self.session?.id == session.id else { return }
-                self.show(outcome.frames)
+                self.show(frames)
                 self.log.notice("""
-                    \(name, privacy: .public) visited=\(outcome.visited) targets=\(outcome.frames.count) \
+                    \(name, privacy: .public) visited=\(outcome.visited) candidates=\(outcome.candidates.count) targets=\(frames.count) \
                     collect=\((collected - started).milliseconds)ms total=\((ContinuousClock.now - started).milliseconds)ms \
                     limit=\(outcome.hitLimit)
                     """)

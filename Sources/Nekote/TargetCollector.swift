@@ -1,10 +1,11 @@
 import ApplicationServices
 import Foundation
+import NekoteCore
 
 /// 前面のアプリから、押せる部品の見えている範囲を集める。
 struct TargetCollector {
     struct Outcome {
-        var frames: [CGRect] = []
+        var candidates: [Candidate] = []
         var visited = 0
         var hitLimit = false
     }
@@ -12,15 +13,18 @@ struct TargetCollector {
     private static let timeLimit: TimeInterval = 1
     private static let attributes = [
         kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXVisibleRowsAttribute,
-    ] as CFArray
-
-    private static let clickable: Set<String> = [
-        "AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXLink", "AXTextField",
-        "AXTextArea", "AXComboBox", "AXDisclosureTriangle", "AXSlider", "AXIncrementor", "AXColorWell",
-        "AXMenuItem", "AXMenuBarItem", "AXRow", "AXDateField", "AXTimeField",
+        kAXEnabledAttribute, kAXSubroleAttribute,
     ]
-    /// 役割だけでは押せるか分からないもの。できる操作を問い合わせて決める。
-    private static let ambiguous: Set<String> = ["AXGroup", "AXImage", "AXStaticText", "AXCell", "AXUnknown"]
+
+    private static let kinds: [String: Candidate.Kind] = [
+        "AXButton": .control, "AXCheckBox": .control, "AXRadioButton": .control, "AXMenuButton": .control,
+        "AXLink": .control, "AXTextField": .input, "AXTextArea": .input, "AXComboBox": .input,
+        "AXDisclosureTriangle": .control, "AXMenuItem": .control, "AXMenuBarItem": .control,
+        "AXPopUpButton": .setting, "AXSlider": .setting, "AXIncrementor": .setting, "AXColorWell": .setting,
+        "AXDateField": .setting, "AXTimeField": .setting,
+        "AXRow": .row, "AXCell": .cell, "AXGroup": .group, "AXUnknown": .group,
+        "AXImage": .content, "AXStaticText": .content,
+    ]
     private static let pressActions: Set<String> = ["AXPress", "AXOpen", "AXPick"]
     /// 中身がはみ出しても見えない入れ物。
     private static let clipping: Set<String> = ["AXWindow", "AXScrollArea", "AXWebArea"]
@@ -39,46 +43,94 @@ struct TargetCollector {
     private mutating func run(pid: pid_t) {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, Float(Self.timeLimit))
-        if let menuBar = element(app, kAXMenuBarAttribute) { visit(menuBar, clip: .infinite) }
+        if let menuBar = element(app, kAXMenuBarAttribute) { visit(menuBar, clip: .infinite, parent: nil) }
         if let window = element(app, kAXFocusedWindowAttribute) ?? element(app, kAXMainWindowAttribute) {
-            visit(window, clip: .infinite)
+            visit(window, clip: .infinite, parent: nil)
         } else {
             // ウィンドウのない Finder のデスクトップなど
-            for child in children(of: app) where role(of: child) == "AXScrollArea" { visit(child, clip: .infinite) }
+            for child in children(of: app) where role(of: child) == "AXScrollArea" {
+                visit(child, clip: .infinite, parent: nil)
+            }
         }
     }
 
-    private mutating func visit(_ element: AXUIElement, clip: CGRect) {
+    private mutating func visit(_ element: AXUIElement, clip: CGRect, parent: Int?, isInWindow: Bool = false) {
         guard Date() < deadline else {
             outcome.hitLimit = true
             return
         }
         var result: CFArray?
-        guard AXUIElementCopyMultipleAttributeValues(element, Self.attributes, [], &result) == .success,
-              let values = result as? [AnyObject], values.count == 5 else { return }
+        guard AXUIElementCopyMultipleAttributeValues(element, Self.attributes as CFArray, [], &result) == .success,
+              let values = result as? [AnyObject], values.count == Self.attributes.count else { return }
         outcome.visited += 1
 
         let role = values[0] as? String ?? ""
+        let children = values[3] as? [AXUIElement] ?? []
         var visible = clip
+        var parent = parent
         if let frame = Self.frame(position: values[1], size: values[2]), frame.width > 0, frame.height > 0 {
             let shown = frame.intersection(clip)
-            guard !shown.isNull, shown.width > 2, shown.height > 2 else { return }
+            let subrole = values[6] as? String
+            guard !shown.isNull, shown.width > 2, shown.height > 2 else {
+                // スイッチが隠れた設定の行を見分けるために、渡しておく
+                if parent != nil, Self.kind(role: role, subrole: subrole) == .setting {
+                    outcome.candidates.append(Candidate(
+                        kind: .setting, frame: shown, size: frame.size, parent: parent, isUsable: false))
+                }
+                return
+            }
             if Self.clipping.contains(role) { visible = shown }
-            if isClickable(element, role: role) { outcome.frames.append(shown) }
+            // ウィンドウの題名の文字は、押せると申告していても、何も起きない
+            let isTitle = isInWindow && role == "AXStaticText"
+            if !isTitle, let kind = kind(of: element, role: role, subrole: subrole) {
+                let isUsable = (values[5] as? Bool ?? true) && !Targets.isMostlyHidden(frame, shown: shown, kind: kind)
+                outcome.candidates.append(Candidate(
+                    kind: kind, frame: shown, size: frame.size, parent: parent, isUsable: isUsable,
+                    isFocusable: isUsable && (kind == .group || kind == .cell) && isSettable(element, kAXFocusedAttribute),
+                    childCount: children.count))
+                parent = outcome.candidates.count - 1
+            }
         }
         guard !Self.closed.contains(role) else { return }
 
         let rows = values[4] as? [AXUIElement] ?? []
-        let children = rows.isEmpty ? values[3] as? [AXUIElement] ?? [] : rows
-        for child in children { visit(child, clip: visible) }
+        for child in rows.isEmpty ? children : rows {
+            visit(child, clip: visible, parent: parent, isInWindow: role == kAXWindowRole)
+        }
     }
 
-    private func isClickable(_ element: AXUIElement, role: String) -> Bool {
-        if Self.clickable.contains(role) { return true }
-        guard Self.ambiguous.contains(role) else { return false }
+    /// 役割だけで決まる種類。スイッチは、役割がチェックボックスでも、設定として扱う。
+    private static func kind(role: String, subrole: String?) -> Candidate.Kind? {
+        let kind = kinds[role]
+        return kind == .control && subrole == kAXSwitchSubrole ? .setting : kind
+    }
+
+    /// 押せないものは nil。
+    private func kind(of element: AXUIElement, role: String, subrole: String?) -> Candidate.Kind? {
+        guard let kind = Self.kind(role: role, subrole: subrole) else { return nil }
+        switch kind {
+        case .control, .setting:
+            return kind
+        case .input:
+            // Finder のファイル名のように、ふだんは入力できないものは外す
+            return role != kAXTextFieldRole || isSettable(element, kAXFocusedAttribute) ? .input : nil
+        case .row:
+            return isSettable(element, kAXSelectedAttribute) || isPressable(element) ? .row : nil
+        case .cell, .group, .content:
+            // 役割だけでは押せるか分からないので、できる操作を問い合わせる
+            return isPressable(element) ? kind : nil
+        }
+    }
+
+    private func isPressable(_ element: AXUIElement) -> Bool {
         var names: CFArray?
         guard AXUIElementCopyActionNames(element, &names) == .success else { return false }
         return !Self.pressActions.isDisjoint(with: names as? [String] ?? [])
+    }
+
+    private func isSettable(_ element: AXUIElement, _ attribute: String) -> Bool {
+        var settable: DarwinBoolean = false
+        return AXUIElementIsAttributeSettable(element, attribute as CFString, &settable) == .success && settable.boolValue
     }
 
     private static func frame(position: AnyObject, size: AnyObject) -> CGRect? {
