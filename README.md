@@ -49,7 +49,7 @@ A mouse click, a scroll, or switching apps hides the labels too.
 
 ## Settings
 
-Click the paw in the menu bar and choose Open Settings File. Changes apply as soon as you save.
+Click the cat ears in the menu bar and choose Open Settings File. Changes apply as soon as you save.
 The file is `~/.config/nekote/config.json`.
 
 | Name | Default | |

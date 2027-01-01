@@ -21,7 +21,7 @@ check_installed() {
     other="$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Contents/Info.plist" 2>/dev/null || true)"
     [ "$other" = "$id" ] || fail "同じ名前の別のアプリがあるので、入れ替えません: $app"
     if lsof -t "$app/Contents/MacOS/Nekote" >/dev/null 2>&1; then
-        fail "Nekote が動いています。メニューバーの肉球から終了して、もう一度動かしてください。"
+        fail "Nekote が動いています。メニューバーの猫の耳から終了して、もう一度動かしてください。"
     fi
 }
 
@@ -44,9 +44,10 @@ echo "Nekote をビルドしています…"
 swift build -c release --product Nekote || fail "ビルドできませんでした。入っているアプリは、そのままです。"
 
 new="$work/Nekote.app"
-mkdir -p "$new/Contents/MacOS"
+mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/Nekote" "$new/Contents/MacOS/Nekote"
 cp Resources/Info.plist "$new/Contents/Info.plist"
+cp Resources/AppIcon.icns "$new/Contents/Resources/AppIcon.icns"
 plutil -lint -s "$new/Contents/Info.plist"
 
 # 同じ証明書で署名すると、作り直しても、アクセシビリティの許可が外れない。無ければ、簡易な署名にする。
