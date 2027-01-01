@@ -23,7 +23,7 @@ And no mouse survives a cat.
 ## Not yet
 
 - No search
-- Scrolling picks the widest area in the window, so you can't choose a sidebar yet
+- Scrolling finds pages, lists and sidebars, but not every box that scrolls, such as a short one inside a page
 - No labels for the icons on the right side of the menu bar
 - Some websites draw their own dropdowns, and W, A, S and D don't work in all of them
 - W, A, S and D stay letters in menus with a search field, such as Help
@@ -52,7 +52,8 @@ It's made for macOS 14 or later, but I've only tried it on macOS 27.
 | W, A, S, D | Up, left, down and right, while a menu you opened with a label is showing |
 | Delete | Take back a letter |
 | Tab, while labels are showing | Keep going: new labels appear after each click. Press it again to go back to one click |
-| Space, while labels are showing | Start scrolling |
+| Space, while labels are showing | Start scrolling the widest area. A frame shows you where |
+| Tab, while you're scrolling | Move to the next area, such as a sidebar |
 | W, A, S, D | Scroll up, left, down and right. Hold to keep going. Hold Shift first to jump half a page |
 | Esc | Hide labels, or stop scrolling |
 

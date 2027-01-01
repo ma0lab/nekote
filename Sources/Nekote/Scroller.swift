@@ -3,16 +3,19 @@ import Carbon
 import NekoteCore
 import os
 
-/// 取り消すまで、WASD でスクロールする。
+/// 取り消すまで、WASD でスクロールする。Tab で、次の場所に移る。
 final class Scroller {
     private static let interval: TimeInterval = 1 / 60
     /// 動きが止まっていたあとに、まとめて進める時間の上限（秒）
     private static let longestStep: TimeInterval = 0.1
 
-    /// Shift を押しながらのときに動く距離
-    private let leap: CGSize
+    private let areas: [CGRect]
+    private let style: Config.Label
     private let onKey: () -> Void
+    /// 今スクロールしている場所
+    private var index = 0
     private var overlay: Overlay?
+    private var frame: AreaFrame?
     private var tap: KeyTap?
     private var filter: ScrollKeyFilter
     private var motion = ScrollMotion()
@@ -21,26 +24,42 @@ final class Scroller {
     private var monitor: Any?
     private let log = Logger(subsystem: "com.ma0lab.nekote", category: "scroll")
 
-    /// swallowed は、始める前に受け取って、まだ離されていないキー。離したことだけがアプリに届くのを防ぐ。
-    init?(area: CGRect, style: Config.Label, swallowed: Set<UInt16>, onKey: @escaping () -> Void) {
-        leap = CGSize(width: area.width / 2, height: area.height / 2)
+    /// Shift を押しながらのときに動く距離
+    private var leap: CGSize { CGSize(width: areas[index].width / 2, height: areas[index].height / 2) }
+
+    /// areas は、移っていく順に並べた場所。1つ以上あること。swallowed は、始める前に受け取って、まだ離されていないキー。離したことだけがアプリに届くのを防ぐ。
+    init?(areas: [CGRect], style: Config.Label, swallowed: Set<UInt16>, onKey: @escaping () -> Void) {
+        self.areas = areas
+        self.style = style
         self.onKey = onKey
         filter = ScrollKeyFilter(swallowed: swallowed)
-        overlay = Overlay(items: [.init(label: "WASD", frame: area)], style: style)
         tap = KeyTap { [weak self] in
             guard let self else { return $1 }
             return self.handle($0, $1)
         }
-        guard tap != nil else {
-            overlay?.close()
-            return nil
-        }
+        guard tap != nil else { return nil }
         monitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         ) { [weak self] _ in self?.stop("クリック") }
+        enter()
+    }
+
+    private func enter() {
+        let area = areas[index]
+        overlay?.close()
+        frame?.close()
+        frame = AreaFrame(area: area, style: style)
+        overlay = Overlay(items: [.init(label: "WASD", frame: area)], style: style)
         // スクロールは、ポインタの下にある所に効く
         Mouse.move(to: CGPoint(x: area.midX, y: area.midY))
-        log.notice("始めた \(Int(area.width))x\(Int(area.height))")
+        log.notice("場所 \(self.index + 1)/\(self.areas.count) \(Int(area.width))x\(Int(area.height))")
+    }
+
+    private func enterNext() {
+        // 前の場所で動ききっていない分を、次の場所に持ち込まない
+        motion = ScrollMotion()
+        index = (index + 1) % areas.count
+        enter()
     }
 
     /// 押したままのキーがあれば、続きがアプリに届かないように、離されるまで受け取り続ける。
@@ -51,6 +70,8 @@ final class Scroller {
         timer = nil
         overlay?.close()
         overlay = nil
+        frame?.close()
+        frame = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         removeTapIfFinished()
@@ -84,6 +105,8 @@ final class Scroller {
             if isNew { DispatchQueue.main.async { [onKey] in onKey() } }
             if isNew, keyCode == Keys.escape {
                 DispatchQueue.main.async { [weak self] in self?.stop("escape") }
+            } else if isNew, keyCode == Keys.tab {
+                enterNext()
             } else {
                 press(event)
             }
@@ -93,7 +116,10 @@ final class Scroller {
 
     private func press(_ event: CGEvent) {
         motion.press(event.keyCode, isRepeat: event.isRepeat, leap: event.flags.contains(.maskShift) ? leap : nil)
-        guard motion.isMoving, timer == nil else { return }
+        guard motion.isMoving else { return }
+        frame?.close()
+        frame = nil
+        guard timer == nil else { return }
         lastTick = ProcessInfo.processInfo.systemUptime - Self.interval
         let timer = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer, forMode: .common)

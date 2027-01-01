@@ -23,17 +23,59 @@ public enum Layout {
         }
     }
 
-    /// スクロールする所。見つかった所を合わせてもウィンドウの1/3に満たなければ、本文が読めていないとみて、ウィンドウを使う。
-    public static func scrollArea(_ areas: [CGRect], window: CGRect?) -> CGRect? {
-        guard let widest = widest(areas) else { return window }
-        guard let window else { return widest }
-        let found = areas.reduce(widest) { $0.union($1) }
-        return found.area * 3 < window.area ? window : widest
+    /// スクロールする所を、左右の一覧を除く前の広さの順に並べる。
+    public static func scrollAreas(_ found: [CGRect], window: CGRect?) -> [CGRect] {
+        let usable = found.filter(\.isUsable)
+        var areas = distinct(usable.isEmpty && window == nil ? found : usable)
+        // 見つかった所を合わせてもウィンドウの1/3に満たなければ、本文が読めていないとみて、ウィンドウも使う
+        if let window, usable.reduce(CGRect.null, { $0.union($1) }).area * 3 < window.area { areas.append(window) }
+        // 除いたあとの広さで並べると、狭い本文が一覧のあとになる
+        return areas.sorted { $0.area > $1.area }.compactMap { withoutSides($0, areas) }
+    }
+
+    /// ほかの所の中にある低いもの（広告や見出しなど）を外し、ほぼ同じ範囲は狭いほうだけを残す。
+    private static func distinct(_ areas: [CGRect]) -> [CGRect] {
+        let tall = areas.filter { area in !areas.contains { $0.mostlyContains(area) && area.height * 2 < $0.height } }
+        // 外したものとは比べない。比べると、全部が外れることがある
+        return tall.sorted { $0.area < $1.area }.reduce(into: []) { kept, area in
+            if !kept.contains(where: { $0.intersection(area).area >= $0.union(area).area * 0.7 }) { kept.append(area) }
+        }
+    }
+
+    /// 中の左右の端にある一覧を除いた、残りの範囲。残りがほかの所で埋まっていれば nil。
+    private static func withoutSides(_ area: CGRect, _ others: [CGRect]) -> CGRect? {
+        let smaller = others.filter { $0.area < area.area }
+        let gap: CGFloat = 20, narrowest: CGFloat = 160
+        let sides = smaller.filter { $0.height * 2 >= area.height && area.mostlyContains($0) }
+        var left = area.minX, right = area.maxX
+        for side in sides.sorted(by: { $0.minX < $1.minX })
+        where side.minX - left < gap && right - side.maxX >= narrowest {
+            left = max(left, side.maxX)
+        }
+        for side in sides.sorted(by: { $0.maxX > $1.maxX })
+        where right - side.maxX < gap && side.minX - left >= narrowest {
+            right = min(right, side.minX)
+        }
+        let rest = CGRect(x: left, y: area.minY, width: right - left, height: area.height)
+        // 重なった所を二度数えないように、ほかの所の中にあるものは数えない
+        let inside = smaller.filter { inner in !smaller.contains { $0.area > inner.area && $0.mostlyContains(inner) } }
+            .map { $0.intersection(rest) }.filter { !$0.isEmpty }
+        // 見出しなどの分だけ、中の列より高いことがあるので、列のある高さの中だけで比べる
+        let height = inside.reduce(CGRect.null) { $0.union($1) }.height
+        let isFilled = height >= rest.height * 0.6 && inside.reduce(0) { $0 + $1.area } >= rest.width * height * 0.9
+        return isFilled ? nil : rest
     }
 
     /// いちばん広く見えている画面に収まる部分。どの画面にも見えていなければ nil。
     public static func visiblePart(of frame: CGRect, on screens: [CGRect]) -> CGRect? {
         widest(screens.map { $0.intersection(frame) }.filter { !$0.isEmpty })
+    }
+
+    /// 広く見えている画面に切り取る。並びは変えない。とても細くなった所は外すが、全部が細ければ残す。
+    public static func visibleParts(of areas: [CGRect], on screens: [CGRect]) -> [CGRect] {
+        let parts = areas.compactMap { visiblePart(of: $0, on: screens) }
+        let usable = parts.filter(\.isUsable)
+        return usable.isEmpty ? parts : usable
     }
 
     static func widest(_ frames: [CGRect]) -> CGRect? { frames.max { $0.area < $1.area } }
@@ -58,4 +100,8 @@ public enum Layout {
 
 private extension CGRect {
     var area: CGFloat { width * height }
+    /// とても細い所は、選んでも使い道がない
+    var isUsable: Bool { width >= 40 && height >= 40 }
+    /// other のほとんどが、この中にある
+    func mostlyContains(_ other: CGRect) -> Bool { intersection(other).area >= other.area * 0.9 }
 }
