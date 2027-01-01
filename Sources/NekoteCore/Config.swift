@@ -1,0 +1,100 @@
+import Foundation
+
+/// 設定ファイルの中身。書かれていない項目は、既定の値になる。
+public struct Config: Equatable {
+    public struct Label: Codable, Equatable {
+        public var fontSize: Double = 12
+        public var textColor = "#1C1C1E"
+        public var typedColor = "#B08A2E"
+        public var backgroundColor = "#FFD54A"
+    }
+
+    public var hotkey = "double rightcmd"
+    public var labelCharacters = "ASDFGHJKL"
+    public var label = Label()
+    public var excludedApps: [String] = []
+
+    public init() {}
+
+    public struct Invalid: Error, Equatable {
+        public let message: String
+        public init(message: String) { self.message = message }
+    }
+
+    public static func parse(_ data: Data) throws -> Config {
+        let config: Config
+        do {
+            config = try JSONDecoder().decode(Config.self, from: data)
+        } catch {
+            throw Invalid(message: Language.text("The settings file isn't valid JSON", "設定ファイルの書き方が正しくありません"))
+        }
+        try config.validate()
+        return config
+    }
+
+    public func encoded() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(self)
+    }
+
+    public var characters: [Character] { Array(labelCharacters.uppercased()) }
+
+    private func validate() throws {
+        guard Trigger(hotkey) != nil else {
+            throw Invalid(message: Language.text("Invalid hotkey: \(hotkey)", "hotkey が正しくありません: \(hotkey)"))
+        }
+        let characters = characters
+        guard characters.count > 1, Set(characters).count == characters.count,
+              characters.allSatisfy({ Keys.letters[$0] != nil }) else {
+            throw Invalid(message: Language.text(
+                "labelCharacters needs two or more different letters or digits",
+                "labelCharacters は、重複のない英数字を2文字以上にしてください"))
+        }
+        guard (6...60).contains(label.fontSize) else {
+            throw Invalid(message: Language.text("label.fontSize must be 6 to 60", "label.fontSize は 6〜60 にしてください"))
+        }
+        for color in [label.textColor, label.typedColor, label.backgroundColor]
+        where RGB(hex: color) == nil {
+            throw Invalid(message: Language.text("Write colors as #RRGGBB: \(color)", "色は #RRGGBB で書いてください: \(color)"))
+        }
+    }
+}
+
+extension Config: Codable {
+    enum CodingKeys: String, CodingKey {
+        case hotkey, labelCharacters, label, excludedApps
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        hotkey = try values.decodeIfPresent(String.self, forKey: .hotkey) ?? hotkey
+        labelCharacters = try values.decodeIfPresent(String.self, forKey: .labelCharacters) ?? labelCharacters
+        label = try values.decodeIfPresent(Label.self, forKey: .label) ?? label
+        excludedApps = try values.decodeIfPresent([String].self, forKey: .excludedApps) ?? excludedApps
+    }
+}
+
+extension Config.Label {
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        fontSize = try values.decodeIfPresent(Double.self, forKey: .fontSize) ?? fontSize
+        textColor = try values.decodeIfPresent(String.self, forKey: .textColor) ?? textColor
+        typedColor = try values.decodeIfPresent(String.self, forKey: .typedColor) ?? typedColor
+        backgroundColor = try values.decodeIfPresent(String.self, forKey: .backgroundColor) ?? backgroundColor
+    }
+}
+
+public struct RGB: Equatable {
+    public let red, green, blue: Double
+
+    public init?(hex: String) {
+        guard hex.count == 7, hex.hasPrefix("#"),
+              hex.dropFirst().allSatisfy(\.isHexDigit),
+              let value = Int(hex.dropFirst(), radix: 16) else { return nil }
+        red = Double(value >> 16 & 0xFF) / 255
+        green = Double(value >> 8 & 0xFF) / 255
+        blue = Double(value & 0xFF) / 255
+    }
+}

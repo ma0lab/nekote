@@ -1,0 +1,5 @@
+.DS_Store
+.build/
+
+# 手元だけに置く
+/CLAUDE.md

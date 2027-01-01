@@ -1,0 +1,81 @@
+# Nekote
+
+Your hands are on the keyboard. The button you want is way over there.
+
+Tap the right Command key twice, and every button on screen gets a label.
+Type the label, and Nekote clicks it for you.
+
+*Nekote* is Japanese for "cat's paw". When you're too busy, you say you'd even borrow a paw from the cat.
+And no mouse survives a cat.
+
+## Features
+
+- Labels for buttons, links, text fields and the menu bar of the app in front
+- Works in native apps, Electron apps and Chrome, with nothing to set up per app
+- Labels use only the home row, so your fingers stay put
+- Works the same while you're typing in Japanese
+- Your own hotkey, label letters, size and colors
+- No dependencies, just a small Swift app in your menu bar
+- English and Japanese
+
+## Not yet
+
+- Left click only. No right click, scrolling or search
+- No labels for the icons on the right side of the menu bar
+- Apps that draw their own screen, such as games, have nothing to label
+
+## Install (macOS)
+
+Install Xcode from the App Store and open it once, then double-click `build-app.command`.
+It builds `Nekote.app` and puts it in your Applications folder.
+
+Nekote needs the Accessibility permission to see buttons, read the labels you type, and click.
+macOS asks for it on first launch. You can also find it in System Settings > Privacy & Security > Accessibility.
+
+Without a signing certificate from Apple, you'll need to allow it again each time you rebuild.
+
+It's made for macOS 14 or later, but I've only tried it on macOS 27.
+
+## Controls
+
+| Key | What it does |
+| --- | --- |
+| Right Command, twice | Show or hide labels |
+| The letters on a label | Click it |
+| Delete | Take back a letter |
+| Esc | Hide labels |
+
+A mouse click, a scroll, or switching apps hides the labels too.
+
+## Settings
+
+Click the paw in the menu bar and choose Open Settings File. Changes apply as soon as you save.
+The file is `~/.config/nekote/config.json`.
+
+| Name | Default | |
+| --- | --- | --- |
+| `hotkey` | `double rightcmd` | Or a combination, such as `shift+cmd+space` |
+| `labelCharacters` | `ASDFGHJKL` | The earlier letters get the shorter labels |
+| `label` | | `fontSize`, `textColor`, `typedColor`, `backgroundColor` |
+| `excludedApps` | none | Bundle IDs, such as `com.apple.finder` |
+
+For a double tap, pick one of `leftcmd`, `rightcmd`, `leftshift`, `rightshift`, `leftoption`, `rightoption`, `leftctrl` or `rightctrl`.
+
+## Privacy
+
+Nekote never goes online.
+It takes your keystrokes only while labels are showing, and never writes down what you typed.
+Its log has just the app's bundle ID, counts, sizes and timings.
+
+## Development
+
+```bash
+swift test
+NEKOTE_APP_FOLDER=/tmp ./build-app.command
+```
+
+I like building this on my own, so I don't accept pull requests.
+
+## License
+
+GPL-3.0-or-later

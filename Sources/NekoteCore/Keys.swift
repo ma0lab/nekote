@@ -1,0 +1,62 @@
+import Foundation
+
+/// キーの物理的な位置（キーコード）と名前の対応。入力ソースに左右されない。
+public enum Keys {
+    public static let letters: [Character: UInt16] = [
+        "A": 0, "S": 1, "D": 2, "F": 3, "H": 4, "G": 5, "Z": 6, "X": 7, "C": 8, "V": 9,
+        "B": 11, "Q": 12, "W": 13, "E": 14, "R": 15, "Y": 16, "T": 17, "O": 31, "U": 32,
+        "I": 34, "P": 35, "L": 37, "J": 38, "K": 40, "N": 45, "M": 46,
+        "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26, "8": 28, "9": 25, "0": 29,
+        ";": 41, ",": 43, ".": 47, "/": 44,
+    ]
+    public static let space: UInt16 = 49
+    public static let escape: UInt16 = 53
+    public static let delete: UInt16 = 51
+
+    private static let characters = Dictionary(uniqueKeysWithValues: letters.map { ($1, $0) })
+
+    public static func character(for keyCode: UInt16) -> Character? {
+        characters[keyCode]
+    }
+}
+
+/// 起動キー。`shift+cmd+space` のように書く。
+public struct Hotkey: Equatable {
+    public struct Modifiers: OptionSet, Equatable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static let command = Modifiers(rawValue: 1)
+        public static let shift = Modifiers(rawValue: 2)
+        public static let option = Modifiers(rawValue: 4)
+        public static let control = Modifiers(rawValue: 8)
+    }
+
+    public let keyCode: UInt16
+    public let modifiers: Modifiers
+
+    public init?(_ text: String) {
+        var modifiers: Modifiers = []
+        var keyCode: UInt16?
+        for part in text.lowercased().split(separator: "+", omittingEmptySubsequences: false) {
+            switch part.trimmingCharacters(in: .whitespaces) {
+            case "cmd", "command": modifiers.insert(.command)
+            case "shift": modifiers.insert(.shift)
+            case "opt", "option", "alt": modifiers.insert(.option)
+            case "ctrl", "control": modifiers.insert(.control)
+            case let name:
+                guard keyCode == nil else { return nil }
+                if name == "space" {
+                    keyCode = Keys.space
+                } else if name.count == 1, let code = Keys.letters[Character(name.uppercased())] {
+                    keyCode = code
+                } else {
+                    return nil
+                }
+            }
+        }
+        // 修飾キーなし・Shift だけは、普段の文字入力を奪うので受け付けない
+        guard let keyCode, !modifiers.subtracting(.shift).isEmpty else { return nil }
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+    }
+}
