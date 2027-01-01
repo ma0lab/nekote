@@ -13,6 +13,7 @@ And no mouse survives a cat.
 - Labels for buttons, links, text fields and the menu bar of the app in front
 - Works in native apps, Electron apps and Chrome, with nothing to set up per app
 - Labels use the keys your fingers reach most easily, or the ones you pick
+- Press Tab to keep the labels coming, for clicking several things in a row
 - W, A, S and D scroll the page, and work as arrow keys in menus you open with a label
 - Works the same while you're typing in Japanese
 - Your own hotkey, label letters, size, position and colors, all in a settings window
@@ -49,11 +50,14 @@ It's made for macOS 14 or later, but I've only tried it on macOS 27.
 | Shift with the last letter | Right-click it |
 | W, A, S, D | Up, left, down and right, while a menu you opened with a label is showing |
 | Delete | Take back a letter |
+| Tab, while labels are showing | Keep going: new labels appear after each click. Press it again to go back to one click |
 | Space, while labels are showing | Start scrolling |
 | W, A, S, D | Scroll up, left, down and right. Hold to keep going. Hold Shift first to jump half a page |
 | Esc | Hide labels, or stop scrolling |
 
 A mouse click, a scroll, or switching apps hides the labels too.
+While you keep going, the labels swap their colors. New ones wait until the screen settles, and until any menu you opened closes.
+It ends when you hide the labels, start scrolling, or move to a text field, so you can type right away.
 While you're scrolling, a small WASD label stays on screen, and other keys do nothing.
 A click, switching apps, or a shortcut such as ⌘C stops scrolling too. Show the labels again to go straight back to clicking.
 
@@ -78,7 +82,7 @@ For a double tap, pick one of `leftcmd`, `rightcmd`, `leftshift`, `rightshift`, 
 ## Privacy
 
 Nekote never goes online.
-It takes your keystrokes only while labels are showing or you're scrolling, and for about two seconds after you pick a label. If a menu opens, it keeps taking them until the menu closes.
+It takes your keystrokes only while labels are showing or about to, or you're scrolling, and for about two seconds after you pick a label. If a menu opens, it keeps taking them until the menu closes.
 It never writes down what you typed.
 Its log has just the app's bundle ID, counts, sizes and timings.
 

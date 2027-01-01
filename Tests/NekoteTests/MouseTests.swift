@@ -16,3 +16,12 @@ import Testing
     #expect(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2) == -3)
     #expect(event.flags.isDisjoint(with: .maskShift))
 }
+
+@Test func 自分が送ったクリックを見分ける() throws {
+    let own = try #require(Mouse.event(.leftMouseDown, at: .zero, button: .left))
+    #expect(Mouse.isOwn(own))
+    let other = try #require(CGEvent(
+        mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: .zero, mouseButton: .left))
+    #expect(!Mouse.isOwn(other))
+    #expect(!Mouse.isOwn(nil))
+}

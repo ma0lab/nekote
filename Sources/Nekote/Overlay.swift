@@ -10,7 +10,7 @@ final class Overlay {
 
     private let panels: [(panel: NSPanel, view: LabelView)]
 
-    init(items: [Item], style: Config.Label) {
+    init(items: [Item], style: Config.Label, isInverted: Bool = false) {
         panels = NSScreen.screens.compactMap { screen in
             let area = screen.accessibilityFrame
             let local = items
@@ -29,6 +29,7 @@ final class Overlay {
             panel.animationBehavior = .none
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
             let view = LabelView(items: local, style: style, bounds: CGRect(origin: .zero, size: area.size))
+            view.isInverted = isInverted
             panel.contentView = view
             panel.setFrame(screen.frame, display: true)
             panel.orderFrontRegardless()
@@ -36,9 +37,11 @@ final class Overlay {
         }
     }
 
-    func update(typed: String) {
+    /// 続けて押すモードの間は、文字と背景の色を入れ替える。
+    func update(typed: String, isInverted: Bool) {
         for (_, view) in panels {
             view.typed = typed
+            view.isInverted = isInverted
             view.needsDisplay = true
         }
     }
@@ -65,6 +68,7 @@ enum LabelShape {
 
 private final class LabelView: NSView {
     var typed = ""
+    var isInverted = false
     private let labels: [(text: String, box: CGRect)]
     private let font: NSFont
     private let text, typedText, background: NSColor
@@ -89,6 +93,7 @@ private final class LabelView: NSView {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
+        let (text, background) = isInverted ? (background, text) : (text, background)
         for label in labels where label.text.hasPrefix(typed) {
             let string = NSMutableAttributedString(
                 string: label.text, attributes: [.font: font, .foregroundColor: text])
