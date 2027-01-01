@@ -1,0 +1,176 @@
+import AppKit
+import ApplicationServices
+import NekoteCore
+import os
+
+/// ラベルで開いたメニューが出ている間だけ、WASD を矢印キーにする。
+final class MenuKeys {
+    /// 押してから、メニューが開くのを待つ時間（秒）
+    private static let openLimit: TimeInterval = 2
+    /// メニューの中身を問い合わせるときに、返事を待つ時間（秒）
+    private static let replyLimit: Float = 0.2
+
+    private struct TimedOut: Error {}
+
+    private let pid: pid_t
+    private var observer: AXObserver?
+    private var tap: KeyTap?
+    private var filter = MenuKeyFilter()
+    /// 見守っている間だけある
+    private var watch: MenuWatch?
+    private var isStopped = false
+    private let queue = DispatchQueue(label: "com.ma0lab.nekote.menu", qos: .userInteractive)
+    private let log = Logger(subsystem: "com.ma0lab.nekote", category: "menu")
+
+    init(pid: pid_t) {
+        self.pid = pid
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        queue.async { [weak self] in
+            let observer = Self.makeObserver(pid: pid, context: context)
+            DispatchQueue.main.async { self?.didRegister(observer) }
+        }
+    }
+
+    /// ラベルを押す直前に呼ぶ。メニューが開かなくても、最大2秒はキーを受け取り、押したままのラベルの文字を捨てる。
+    func start() {
+        watch = MenuWatch(ignored: Self.menuWindows(of: pid))
+        tap = KeyTap { [weak self] in self?.handle($0, $1) }
+        guard tap != nil else { return stop("キーを受け取れない") }
+        if let observer { listen(to: observer) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.openLimit) { [weak self] in
+            guard let self, self.watch?.isOpened == false else { return }
+            self.stop("メニューが開かない")
+        }
+    }
+
+    /// 矢印に置き換えたキーが押されていれば、離されるまでキーを受け取り続ける。
+    func stop(_ reason: String) {
+        guard !isStopped else { return }
+        isStopped = true
+        watch = nil
+        filter.isEnabled = false
+        if let observer {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+        }
+        observer = nil
+        if !filter.isReplacing { tap = nil }
+        log.notice("終わった: \(reason, privacy: .public)")
+    }
+
+    private static func makeObserver(pid: pid_t, context: UnsafeMutableRawPointer) -> AXObserver? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        let opened: AXObserverCallback = { _, menu, _, context in
+            Unmanaged<MenuKeys>.fromOpaque(context!).takeUnretainedValue().didOpen(menu)
+        }
+        var observer: AXObserver?
+        guard AXObserverCreate(pid, opened, &observer) == .success, let observer,
+              AXObserverAddNotification(observer, app, kAXMenuOpenedNotification as CFString, context) == .success
+        else { return nil }
+        return observer
+    }
+
+    private func didRegister(_ observer: AXObserver?) {
+        guard let observer else { return log.error("メニューが開いた知らせを受け取れない") }
+        guard !isStopped else { return }
+        self.observer = observer
+        if watch != nil { listen(to: observer) }
+    }
+
+    private func listen(to observer: AXObserver) {
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+    }
+
+    private func handle(_ type: CGEventType, _ event: CGEvent) -> CGEvent? {
+        let hasModifier = event.flags.hasShortcutModifier
+        if type == .keyDown, hasModifier, !event.isRepeat {
+            // Spotlight などが開いて、メニューを出したまま入力先が変わることがある
+            watch = nil
+            filter.isEnabled = false
+            DispatchQueue.main.async { [weak self] in self?.stop("ショートカット") }
+        }
+        let action = type == .keyUp ? filter.release(event.keyCode) : filter.press(
+            event.keyCode, isRepeat: event.isRepeat, hasModifier: hasModifier,
+            at: ProcessInfo.processInfo.systemUptime)
+        if isStopped, !filter.isReplacing {
+            DispatchQueue.main.async { [weak self] in self?.tap = nil }
+        }
+        switch action {
+        case .pass: return event
+        case .drop: return nil
+        case .replace(let arrow): return Self.arrowEvent(arrow, isDown: type == .keyDown, isRepeat: event.isRepeat)
+        }
+    }
+
+    static func arrowEvent(_ arrow: UInt16, isDown: Bool, isRepeat: Bool) -> CGEvent? {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: arrow, keyDown: isDown)
+        event?.flags = [.maskNumericPad, .maskSecondaryFn]
+        event?.setIntegerValueField(.keyboardEventAutorepeat, value: isRepeat ? 1 : 0)
+        return event
+    }
+
+    private func didOpen(_ menu: AXUIElement) {
+        queue.async { [weak self] in
+            let hasSearch = (try? Self.hasSearchField(menu)) ?? true
+            DispatchQueue.main.async { self?.opened(hasSearch: hasSearch) }
+        }
+    }
+
+    private func opened(hasSearch: Bool) {
+        guard let isFirst = watch?.opened(hasSearch: hasSearch, at: ProcessInfo.processInfo.systemUptime) else { return }
+        filter.isEnabled = watch?.isEnabled == true
+        guard isFirst else { return }
+        log.notice("メニューが開いた")
+        check(after: 0)
+    }
+
+    /// 閉じた知らせは届かないことがあるので、出ているかを見続ける。
+    private func check(after delay: TimeInterval) {
+        guard let watch else { return }
+        queue.asyncAfter(deadline: .now() + delay) { [weak self, pid] in
+            let time = ProcessInfo.processInfo.systemUptime
+            let windows = Self.menuWindows(of: pid)
+            let isItemFocused = watch.needsFocus(windows: windows) && Self.isItemFocused(in: pid)
+            DispatchQueue.main.async { self?.saw(windows, isItemFocused: isItemFocused, at: time) }
+        }
+    }
+
+    private func saw(_ windows: Set<Int>, isItemFocused: Bool, at time: TimeInterval) {
+        guard let next = watch?.saw(windows: windows, isItemFocused: isItemFocused, at: time) else { return }
+        filter.isEnabled = watch?.isEnabled == true
+        switch next {
+        case .check(let delay): check(after: delay)
+        case .end: stop("メニューが出ていない")
+        }
+    }
+
+    private static func menuWindows(of pid: pid_t) -> Set<Int> {
+        let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[CFString: Any]] ?? []
+        let level = Int(CGWindowLevelForKey(.popUpMenuWindow))
+        return Set(windows.filter {
+            $0[kCGWindowLayer] as? Int == level && $0[kCGWindowOwnerPID] as? pid_t == pid
+        }.compactMap { $0[kCGWindowNumber] as? Int })
+    }
+
+    private static func isItemFocused(in pid: pid_t) -> Bool {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, replyLimit)
+        guard let focused = app.element(kAXFocusedUIElementAttribute) else { return false }
+        AXUIElementSetMessagingTimeout(focused, replyLimit)
+        return [kAXMenuRole, kAXMenuItemRole].contains(focused.role)
+    }
+
+    /// 「ヘルプ」のように、メニューの先頭に検索欄がある。
+    private static func hasSearchField(_ menu: AXUIElement) throws -> Bool {
+        func read(_ element: AXUIElement, _ attribute: String) throws -> CFTypeRef? {
+            AXUIElementSetMessagingTimeout(element, replyLimit)
+            let (value, error) = element.read(attribute)
+            if error == .cannotComplete { throw TimedOut() }
+            return value
+        }
+        let items = try read(menu, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        guard let first = items.first else { return false }
+        let parts = try read(first, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        return try parts.contains { try read($0, kAXRoleAttribute) as? String == kAXTextFieldRole }
+    }
+}
