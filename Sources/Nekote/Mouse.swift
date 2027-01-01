@@ -1,6 +1,9 @@
 import CoreGraphics
 
 enum Mouse {
+    /// 自分が送ったイベントの印
+    private static let mark: Int64 = 0x4E656B6F7465
+
     static func events(for button: CGMouseButton) -> [CGEventType] {
         [.mouseMoved] + (button == .right ? [.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp])
     }
@@ -9,13 +12,21 @@ enum Mouse {
         for type in events(for: button) { post(type, at: point, button: button) }
     }
 
+    /// 自分が送ったクリックか。ラベルを出している間に届いても、ユーザーの操作とは数えない。
+    static func isOwn(_ event: CGEvent?) -> Bool { event?.getIntegerValueField(.eventSourceUserData) == mark }
+
     static func move(to point: CGPoint) { post(.mouseMoved, at: point, button: .left) }
 
     private static func post(_ type: CGEventType, at point: CGPoint, button: CGMouseButton) {
+        event(type, at: point, button: button)?.post(tap: .cghidEventTap)
+    }
+
+    static func event(_ type: CGEventType, at point: CGPoint, button: CGMouseButton) -> CGEvent? {
         let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)
         event?.flags = []
         if type != .mouseMoved { event?.setIntegerValueField(.mouseEventClickState, value: 1) }
-        event?.post(tap: .cghidEventTap)
+        event?.setIntegerValueField(.eventSourceUserData, value: mark)
+        return event
     }
 
     /// ポインタの下にある所を、右と下を正として動かす。

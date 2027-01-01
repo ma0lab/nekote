@@ -5,7 +5,7 @@ import NekoteCore
 final class KeyCapture {
     enum Key: Equatable {
         case character(Character, isShifted: Bool)
-        case delete, escape, space, other
+        case delete, escape, space, tab, other
         /// ⌘ などと一緒に押されたキー。横取りせず、そのまま通す。
         case shortcut(keyCode: UInt16)
 
@@ -18,6 +18,8 @@ final class KeyCapture {
                 self = .delete
             } else if keyCode == Keys.space {
                 self = .space
+            } else if keyCode == Keys.tab {
+                self = .tab
             } else if let character = Keys.character(for: keyCode) {
                 self = .character(character, isShifted: flags.contains(.maskShift))
             } else {

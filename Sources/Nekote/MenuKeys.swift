@@ -12,6 +12,11 @@ final class MenuKeys {
 
     private struct TimedOut: Error {}
 
+    /// メニューが開いた知らせを受けた
+    var onOpen: () -> Void = {}
+    /// 開いたメニューが、全部閉じた
+    var onClose: () -> Void = {}
+
     private let pid: pid_t
     private var observer: AXObserver?
     private var tap: KeyTap?
@@ -59,7 +64,8 @@ final class MenuKeys {
 
     private static func makeObserver(pid: pid_t, context: UnsafeMutableRawPointer) -> AXObserver? {
         let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.5)
+        // クリックの直後は忙しいアプリがあり、短いと登録に失敗して、次のメニューに気づけない
+        AXUIElementSetMessagingTimeout(app, 3)
         let opened: AXObserverCallback = { _, menu, _, context in
             Unmanaged<MenuKeys>.fromOpaque(context!).takeUnretainedValue().didOpen(menu)
         }
@@ -121,6 +127,7 @@ final class MenuKeys {
         filter.isEnabled = watch?.isEnabled == true
         guard isFirst else { return }
         log.notice("メニューが開いた")
+        onOpen()
         check(after: 0)
     }
 
@@ -140,7 +147,9 @@ final class MenuKeys {
         filter.isEnabled = watch?.isEnabled == true
         switch next {
         case .check(let delay): check(after: delay)
-        case .end: stop("メニューが出ていない")
+        case .end:
+            stop("メニューが出ていない")
+            onClose()
         }
     }
 

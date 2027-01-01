@@ -9,6 +9,8 @@ struct TargetCollector {
         /// スクロールできる所。見えている範囲だけ。
         var scrollAreas: [CGRect] = []
         var window: CGRect?
+        /// 文字を打てる状態の入力欄
+        var focusedInput: AXUIElement?
         var visited = 0
         var hitLimit = false
     }
@@ -47,6 +49,14 @@ struct TargetCollector {
     private mutating func run(pid: pid_t) {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, Float(Self.timeLimit))
+        if let focused = app.element(kAXFocusedUIElementAttribute), Self.kinds[focused.role ?? ""] == .input {
+            outcome.focusedInput = focused
+        }
+        // 固まったアプリで、問い合わせのたびに待つのを防ぐ
+        guard Date() < deadline else {
+            outcome.hitLimit = true
+            return
+        }
         if let menuBar = app.element(kAXMenuBarAttribute) { visit(menuBar, clip: .infinite, parent: nil) }
         if let window = app.element(kAXFocusedWindowAttribute) ?? app.element(kAXMainWindowAttribute) {
             visit(window, clip: .infinite, parent: nil)

@@ -11,19 +11,33 @@ final class HintController {
 
     private struct Session {
         let id = UUID()
+        let app: NSRunningApplication
         let keys: KeyCapture
         let menuKeys: MenuKeys
         /// 部品を集め終わる前に打たれたキー
         var pending: [KeyCapture.Key] = []
         var shown: Shown?
+        /// 続けて押すモード。決定しても終わらず、次のラベルを出す。
+        var isRepeating = false
+        /// 続けて押すモードで、2回目からのラベルを出すときだけある
+        var watch: ScreenWatch?
+        /// 最後に見たときに、文字を打てる状態だった入力欄
+        var focusedInput: AXUIElement?
+        /// 押す前に、文字を打てる状態だった入力欄
+        var inputBeforePress: AXUIElement?
     }
 
     private struct Shown {
         let overlay: Overlay
-        let frames: [CGRect]
+        let targets: [Target]
         /// スクロールする所
         let scrollArea: CGRect?
         var input: LabelInput
+    }
+
+    private struct Target {
+        let frame: CGRect
+        let isInput: Bool
     }
 
     private var session: Session?
@@ -31,6 +45,8 @@ final class HintController {
     private var menuKeys: MenuKeys?
     private var scroller: Scroller?
     private var monitor: Any?
+    /// 予約した収集
+    private var collection: DispatchWorkItem?
     private let queue = DispatchQueue(label: "com.ma0lab.nekote.collect", qos: .userInteractive)
     private let log = Logger(subsystem: "com.ma0lab.nekote", category: "hints")
 
@@ -51,6 +67,11 @@ final class HintController {
         scroller?.stop("起動キー")
         if session != nil { return cancel("起動キー") }
         guard Accessibility.isTrusted else { return Accessibility.requestPermission() }
+        begin()
+        collect()
+    }
+
+    private func begin() {
         guard let app = NSWorkspace.shared.frontmostApplication,
               app != .current, !config.excludedApps.contains(app.bundleIdentifier ?? "") else { return }
         // パスワード欄の入力中は、キーを受け取れず、ラベルを消せなくなる
@@ -60,32 +81,84 @@ final class HintController {
                   self?.handle($0)
               }) else { return NSSound.beep() }
 
-        let pid = app.processIdentifier
-        let session = Session(keys: keys, menuKeys: MenuKeys(pid: pid))
-        self.session = session
+        session = Session(app: app, keys: keys, menuKeys: MenuKeys(pid: app.processIdentifier))
         monitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
-        ) { [weak self] in self?.cancel("マウス操作 \($0.type.rawValue)") }
+        ) { [weak self] in
+            // 前のラベルで送ったクリックが、遅れて届く
+            if !Mouse.isOwn($0.cgEvent) { self?.cancel("マウス操作 \($0.type.rawValue)") }
+        }
+    }
 
-        let started = ContinuousClock.now
-        let name = app.bundleIdentifier ?? "?"
-        queue.async { [weak self] in
+    /// 続けて押すモードの、次のラベルを出す。focusedInput は、押す前に文字を打てる状態だった入力欄。
+    private func beginNext(focusedInput: AXUIElement?) {
+        begin()
+        let watch = ScreenWatch(at: ProcessInfo.processInfo.systemUptime)
+        session?.isRepeating = true
+        session?.focusedInput = focusedInput
+        session?.inputBeforePress = focusedInput
+        session?.watch = watch
+        collect(after: watch.interval)
+    }
+
+    private func collect(after delay: TimeInterval = 0) {
+        guard let session else { return }
+        let id = session.id, app = session.app
+        let collection = DispatchWorkItem { [weak self] in
+            let started = ContinuousClock.now
             // 前面に来たときには、まだ許可がなかったかもしれない
             Accessibility.wake(app)
-            let outcome = TargetCollector.collect(pid: pid)
-            let frames = Targets.select(outcome.candidates).map { outcome.candidates[$0].frame }
-            let scrollArea = Layout.scrollArea(outcome.scrollAreas, window: outcome.window)
+            let outcome = TargetCollector.collect(pid: app.processIdentifier)
+            let targets = Targets.select(outcome.candidates).map { index in
+                let candidate = outcome.candidates[index]
+                return Target(frame: candidate.frame, isInput: candidate.kind == .input)
+            }
             let collected = ContinuousClock.now
             DispatchQueue.main.async {
-                guard let self, self.session?.id == session.id else { return }
-                self.show(frames, scrollArea: scrollArea)
+                guard let self, self.session?.id == id else { return }
+                guard self.receive(targets, outcome) else { return }
                 self.log.notice("""
-                    \(name, privacy: .public) visited=\(outcome.visited) candidates=\(outcome.candidates.count) targets=\(frames.count) scrolls=\(outcome.scrollAreas.count) \
+                    \(app.bundleIdentifier ?? "?", privacy: .public) visited=\(outcome.visited) candidates=\(outcome.candidates.count) targets=\(targets.count) scrolls=\(outcome.scrollAreas.count) \
                     collect=\((collected - started).milliseconds)ms total=\((ContinuousClock.now - started).milliseconds)ms \
                     limit=\(outcome.hitLimit)
                     """)
             }
         }
+        self.collection = collection
+        queue.asyncAfter(deadline: .now() + delay, execute: collection)
+    }
+
+    /// 集めた部品を受け取る。ラベルを出したときに true を返す。
+    private func receive(_ targets: [Target], _ outcome: TargetCollector.Outcome) -> Bool {
+        guard let session else { return false }
+        let scrollArea = Layout.scrollArea(outcome.scrollAreas, window: outcome.window)
+        guard var watch = session.watch else {
+            self.session?.focusedInput = outcome.focusedInput
+            show(targets, scrollArea: scrollArea)
+            return true
+        }
+        let isTyping = session.shown?.input.typed.isEmpty == false
+        if !isTyping {
+            if let input = outcome.focusedInput, input != session.focusedInput, input != session.inputBeforePress {
+                cancel("入力欄に移った")
+                return false
+            }
+            self.session?.focusedInput = outcome.focusedInput
+        }
+        let next = watch.saw(
+            targets.map(\.frame), isTyping: isTyping, at: ProcessInfo.processInfo.systemUptime)
+        self.session?.watch = watch
+        switch next {
+        case .wait, .keep: break
+        case .hide:
+            session.shown?.overlay.close()
+            self.session?.shown = nil
+        case .show:
+            show(targets, scrollArea: scrollArea)
+        case .end: return false
+        }
+        collect(after: watch.interval)
+        return next == .show
     }
 
     private func wake(_ app: NSRunningApplication) {
@@ -93,16 +166,18 @@ final class HintController {
         queue.async { Accessibility.wake(app) }
     }
 
-    private func show(_ collected: [CGRect], scrollArea: CGRect?) {
-        let frames = Layout.arrange(collected).map { collected[$0] }
-        guard !frames.isEmpty else {
+    private func show(_ collected: [Target], scrollArea: CGRect?) {
+        let targets = Layout.arrange(collected.map(\.frame)).map { collected[$0] }
+        guard !targets.isEmpty else {
             NSSound.beep()
             return cancel("部品なし")
         }
-        let labels = Labels.make(count: frames.count, characters: config.characters)
-        let overlay = Overlay(items: zip(labels, frames).map { .init(label: $0, frame: $1) }, style: config.label)
+        let labels = Labels.make(count: targets.count, characters: config.characters)
+        let overlay = Overlay(
+            items: zip(labels, targets).map { .init(label: $0, frame: $1.frame) }, style: config.label,
+            isInverted: session?.isRepeating == true)
         session?.shown = Shown(
-            overlay: overlay, frames: frames, scrollArea: scrollArea, input: LabelInput(labels: labels))
+            overlay: overlay, targets: targets, scrollArea: scrollArea, input: LabelInput(labels: labels))
         let pending = session?.pending ?? []
         session?.pending = []
         for key in pending { handle(key) }
@@ -117,10 +192,11 @@ final class HintController {
             // 起動キーそのものは、toggle() が受け取って閉じる
             if case .combination(let hotkey) = Trigger(config.hotkey), hotkey.keyCode == keyCode { return }
             return cancel("ショートカット")
-        case .character, .delete, .space, .other: break
+        case .character, .delete, .space, .tab, .other: break
         }
         guard var shown = session?.shown else {
-            session?.pending.append(key)
+            // 2回目からは、まだ見ていないラベルを押さないように、捨てる
+            if session?.watch == nil { session?.pending.append(key) }
             return
         }
         switch key {
@@ -128,17 +204,48 @@ final class HintController {
         case .space: return scroll(shown.scrollArea)
         case .character(let character, let isShifted):
             if case .matched(let index) = shown.input.type(character) {
-                let frame = shown.frames[index]
-                menuKeys = session?.menuKeys
-                cancel("決定 \(Int(frame.width))x\(Int(frame.height))")
-                menuKeys?.start()
                 // ラベルの最後の文字を Shift と一緒に打ったら、右クリック
-                return Mouse.click(at: CGPoint(x: frame.midX, y: frame.midY), button: isShifted ? .right : .left)
+                return press(shown.targets[index], button: isShifted ? .right : .left)
             }
+        case .tab: session?.isRepeating.toggle()
         default: return
         }
         session?.shown = shown
-        shown.overlay.update(typed: shown.input.typed)
+        shown.overlay.update(typed: shown.input.typed, isInverted: session?.isRepeating == true)
+    }
+
+    private func press(_ target: Target, button: CGMouseButton) {
+        guard let session else { return }
+        let frame = target.frame, focusedInput = session.focusedInput
+        menuKeys?.stop("次のラベル")
+        menuKeys = session.menuKeys
+        cancel("決定 \(Int(frame.width))x\(Int(frame.height))")
+        // 入力欄を押したら、続けて文字を打てるように、モードを終える
+        let continues = session.isRepeating && !(target.isInput && button == .left)
+        if continues { menuKeys?.onOpen = { [weak self] in self?.pauseForMenu() } }
+        menuKeys?.start()
+        Mouse.click(at: CGPoint(x: frame.midX, y: frame.midY), button: button)
+        if continues { beginNext(focusedInput: focusedInput) }
+    }
+
+    /// メニューが開いている間は、キーをメニューに任せる。閉じたら、ラベルに戻る。
+    private func pauseForMenu() {
+        guard let session else { return }
+        let isRepeating = session.isRepeating
+        // メニューが開きかけていると、フォーカスがメニューに移っている
+        let focusedInput = session.focusedInput ?? session.inputBeforePress
+        let opened = ProcessInfo.processInfo.systemUptime
+        // モードをやめたあとに遅れて開いても、ラベルを残すと、メニューのキーを横取りする
+        cancel("メニュー")
+        guard isRepeating else { return }
+        menuKeys?.onClose = { [weak self] in
+            // マウスで操作したら、モードを終える
+            let elapsed = ProcessInfo.processInfo.systemUptime - opened
+            let isClicked = [CGEventType.leftMouseDown, .rightMouseDown, .otherMouseDown].contains {
+                CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) < elapsed
+            }
+            if !isClicked { self?.beginNext(focusedInput: focusedInput) }
+        }
     }
 
     private func scroll(_ area: CGRect?) {
@@ -156,6 +263,9 @@ final class HintController {
         guard let session else { return }
         log.notice("閉じた: \(reason, privacy: .public)")
         self.session = nil
+        // 残すと、次のラベルを待たせる
+        collection?.cancel()
+        collection = nil
         session.keys.stop()
         session.shown?.overlay.close()
         if let monitor { NSEvent.removeMonitor(monitor) }
@@ -175,6 +285,7 @@ private extension KeyCapture.Key {
         case .delete: "delete"
         case .escape: "escape"
         case .space: "space"
+        case .tab: "tab"
         case .other: "その他"
         case .shortcut: "修飾キーつき"
         }

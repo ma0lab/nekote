@@ -9,6 +9,7 @@ public enum Keys {
         "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26, "8": 28, "9": 25, "0": 29,
         ";": 41, ",": 43, ".": 47, "/": 44,
     ]
+    public static let tab: UInt16 = 48
     public static let space: UInt16 = 49
     public static let escape: UInt16 = 53
     public static let delete: UInt16 = 51

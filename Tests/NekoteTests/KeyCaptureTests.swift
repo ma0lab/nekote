@@ -22,5 +22,6 @@ func ほかの修飾キーがあればShiftがあっても横取りしない(mod
         #expect(KeyCapture.Key(keyCode: Keys.escape, flags: flags) == .escape)
         #expect(KeyCapture.Key(keyCode: Keys.delete, flags: flags) == .delete)
         #expect(KeyCapture.Key(keyCode: Keys.space, flags: flags) == .space)
+        #expect(KeyCapture.Key(keyCode: Keys.tab, flags: flags) == .tab)
     }
 }
