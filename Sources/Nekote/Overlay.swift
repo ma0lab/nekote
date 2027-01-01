@@ -18,20 +18,10 @@ final class Overlay {
                 .map { Item(label: $0.label, frame: $0.frame.offsetBy(dx: -area.minX, dy: -area.minY)) }
             guard !local.isEmpty else { return nil }
 
-            let panel = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
-                                backing: .buffered, defer: false)
-            panel.isReleasedWhenClosed = false
-            panel.level = .screenSaver
-            panel.backgroundColor = .clear
-            panel.isOpaque = false
-            panel.hasShadow = false
-            panel.ignoresMouseEvents = true
-            panel.animationBehavior = .none
-            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+            let panel = NSPanel.overlay(frame: screen.frame)
             let view = LabelView(items: local, style: style, bounds: CGRect(origin: .zero, size: area.size))
             view.isInverted = isInverted
             panel.contentView = view
-            panel.setFrame(screen.frame, display: true)
             panel.orderFrontRegardless()
             return (panel, view)
         }
@@ -110,11 +100,34 @@ private final class LabelView: NSView {
     }
 }
 
+extension NSPanel {
+    /// どのアプリよりも手前に出て、操作の邪魔をしない、透明な窓
+    static func overlay(frame: CGRect) -> NSPanel {
+        let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.level = .screenSaver
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.animationBehavior = .none
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.setFrame(frame, display: true)
+        return panel
+    }
+}
+
 extension NSScreen {
     /// アクセシビリティの座標（左上が原点）での、この画面の範囲
-    var accessibilityFrame: CGRect {
+    var accessibilityFrame: CGRect { frame.flipped }
+}
+
+extension CGRect {
+    /// AppKit の座標（左下が原点）とアクセシビリティの座標（左上が原点）を、互いに変える
+    var flipped: CGRect {
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
-        return CGRect(x: frame.minX, y: primaryHeight - frame.maxY, width: frame.width, height: frame.height)
+        return CGRect(x: minX, y: primaryHeight - maxY, width: width, height: height)
     }
 }
 

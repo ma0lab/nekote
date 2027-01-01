@@ -30,8 +30,9 @@ final class HintController {
     private struct Shown {
         let overlay: Overlay
         let targets: [Target]
-        /// スクロールする所
-        let scrollArea: CGRect?
+        /// 見つかったままの、スクロールできる所
+        let scrollAreas: [CGRect]
+        let window: CGRect?
         var input: LabelInput
     }
 
@@ -131,10 +132,9 @@ final class HintController {
     /// 集めた部品を受け取る。ラベルを出したときに true を返す。
     private func receive(_ targets: [Target], _ outcome: TargetCollector.Outcome) -> Bool {
         guard let session else { return false }
-        let scrollArea = Layout.scrollArea(outcome.scrollAreas, window: outcome.window)
         guard var watch = session.watch else {
             self.session?.focusedInput = outcome.focusedInput
-            show(targets, scrollArea: scrollArea)
+            show(targets, outcome)
             return true
         }
         let isTyping = session.shown?.input.typed.isEmpty == false
@@ -154,7 +154,7 @@ final class HintController {
             session.shown?.overlay.close()
             self.session?.shown = nil
         case .show:
-            show(targets, scrollArea: scrollArea)
+            show(targets, outcome)
         case .end: return false
         }
         collect(after: watch.interval)
@@ -166,7 +166,7 @@ final class HintController {
         queue.async { Accessibility.wake(app) }
     }
 
-    private func show(_ collected: [Target], scrollArea: CGRect?) {
+    private func show(_ collected: [Target], _ outcome: TargetCollector.Outcome) {
         let targets = Layout.arrange(collected.map(\.frame)).map { collected[$0] }
         guard !targets.isEmpty else {
             NSSound.beep()
@@ -177,7 +177,8 @@ final class HintController {
             items: zip(labels, targets).map { .init(label: $0, frame: $1.frame) }, style: config.label,
             isInverted: session?.isRepeating == true)
         session?.shown = Shown(
-            overlay: overlay, targets: targets, scrollArea: scrollArea, input: LabelInput(labels: labels))
+            overlay: overlay, targets: targets, scrollAreas: outcome.scrollAreas, window: outcome.window,
+            input: LabelInput(labels: labels))
         let pending = session?.pending ?? []
         session?.pending = []
         for (key, time) in pending { handle(key, at: time) }
@@ -204,7 +205,7 @@ final class HintController {
         }
         switch key {
         case .delete: shown.input.deleteLast()
-        case .space: return scroll(shown.scrollArea)
+        case .space: return scroll(Layout.scrollAreas(shown.scrollAreas, window: shown.window))
         case .character(let character, let isShifted):
             if case .matched(let index) = shown.input.type(character) {
                 // ラベルの最後の文字を Shift と一緒に打ったら、右クリック
@@ -264,12 +265,12 @@ final class HintController {
         }
     }
 
-    private func scroll(_ area: CGRect?) {
+    private func scroll(_ areas: [CGRect]) {
         // 画面の外へはみ出していると、中心が見えない所になることがある
-        guard let session, let area,
-              let visible = Layout.visiblePart(of: area, on: NSScreen.screens.map(\.accessibilityFrame)),
+        let visible = Layout.visibleParts(of: areas, on: NSScreen.screens.map(\.accessibilityFrame))
+        guard let session, !visible.isEmpty,
               let scroller = Scroller(
-                  area: visible, style: config.label, swallowed: session.keys.swallowed,
+                  areas: visible, style: config.label, swallowed: session.keys.swallowed,
                   onKey: { [weak self] in self?.onKey() }) else { return NSSound.beep() }
         self.scroller = scroller
         cancel("スクロール")
