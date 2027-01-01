@@ -15,7 +15,7 @@ final class HintController {
         let keys: KeyCapture
         let menuKeys: MenuKeys
         /// 部品を集め終わる前に打たれたキー
-        var pending: [KeyCapture.Key] = []
+        var pending: [(key: KeyCapture.Key, time: TimeInterval)] = []
         var shown: Shown?
         /// 続けて押すモード。決定しても終わらず、次のラベルを出す。
         var isRepeating = false
@@ -78,7 +78,7 @@ final class HintController {
         guard !IsSecureEventInputEnabled(),
               let keys = KeyCapture(onKey: { [weak self] in
                   self?.onKey()
-                  self?.handle($0)
+                  self?.handle($0, at: $1)
               }) else { return NSSound.beep() }
 
         session = Session(app: app, keys: keys, menuKeys: MenuKeys(pid: app.processIdentifier))
@@ -180,10 +180,13 @@ final class HintController {
             overlay: overlay, targets: targets, scrollArea: scrollArea, input: LabelInput(labels: labels))
         let pending = session?.pending ?? []
         session?.pending = []
-        for key in pending { handle(key) }
+        for (key, time) in pending { handle(key, at: time) }
     }
 
-    private func handle(_ key: KeyCapture.Key) {
+    /// time は、キーが打たれた時刻
+    private func handle(_ key: KeyCapture.Key, at time: TimeInterval) {
+        // 次のラベルが出ていても、間隔の内なら、前の場所の2回目とみなす
+        if menuKeys?.takeSecondPress(key, at: time) == true { return }
         guard session != nil else { return }
         log.notice("キー: \(key.kind, privacy: .public)")
         switch key {
@@ -196,7 +199,7 @@ final class HintController {
         }
         guard var shown = session?.shown else {
             // 2回目からは、まだ見ていないラベルを押さないように、捨てる
-            if session?.watch == nil { session?.pending.append(key) }
+            if session?.watch == nil { session?.pending.append((key, time)) }
             return
         }
         switch key {
@@ -205,7 +208,7 @@ final class HintController {
         case .character(let character, let isShifted):
             if case .matched(let index) = shown.input.type(character) {
                 // ラベルの最後の文字を Shift と一緒に打ったら、右クリック
-                return press(shown.targets[index], button: isShifted ? .right : .left)
+                return press(shown.targets[index], button: isShifted ? .right : .left, character: character, at: time)
             }
         case .tab: session?.isRepeating.toggle()
         default: return
@@ -214,7 +217,8 @@ final class HintController {
         shown.overlay.update(typed: shown.input.typed, isInverted: session?.isRepeating == true)
     }
 
-    private func press(_ target: Target, button: CGMouseButton) {
+    /// character は、ラベルの最後の文字。time は、それが打たれた時刻。
+    private func press(_ target: Target, button: CGMouseButton, character: Character, at time: TimeInterval) {
         guard let session else { return }
         let frame = target.frame, focusedInput = session.focusedInput
         menuKeys?.stop("次のラベル")
@@ -224,7 +228,19 @@ final class HintController {
         let continues = session.isRepeating && !(target.isInput && button == .left)
         if continues { menuKeys?.onOpen = { [weak self] in self?.pauseForMenu() } }
         menuKeys?.start()
-        Mouse.click(at: CGPoint(x: frame.midX, y: frame.midY), button: button)
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        Mouse.click(at: point, button: button)
+        // 入力欄では、続けて打った文字をそのまま入れる
+        if button == .left, !target.isInput {
+            menuKeys?.waitForSecondPress(of: character, at: time) { [weak self] in
+                self?.log.notice("ダブルクリック")
+                Mouse.click(at: point, button: .left, count: 2)
+                // 画面が変わるので、次のラベルを待ち直す
+                guard let self, self.session?.isRepeating == true else { return }
+                self.cancel("ダブルクリック")
+                self.beginNext(focusedInput: focusedInput)
+            }
+        }
         if continues { beginNext(focusedInput: focusedInput) }
     }
 

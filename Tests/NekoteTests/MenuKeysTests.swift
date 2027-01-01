@@ -1,8 +1,9 @@
-import CoreGraphics
+import AppKit
 import Testing
 @testable import Nekote
 
 private let down: UInt16 = 125
+private let j: UInt16 = 38
 
 @Test(arguments: [(true, false), (true, true), (false, false)])
 func 置き換えたイベントは本物の矢印キーと同じ形になる(isDown: Bool, isRepeat: Bool) throws {
@@ -19,4 +20,60 @@ func 置き換えたイベントは本物の矢印キーと同じ形になる(is
     }
     #expect(!CGEventFlags.maskShift.hasShortcutModifier)
     #expect(!CGEventFlags.maskAlphaShift.hasShortcutModifier)
+}
+
+@Test func ラベルの最後の文字をもう一度打つと一度だけ知らせる() {
+    let keys = MenuKeys(pid: getpid())
+    var count = 0
+    #expect(!keys.takeSecondPress(.character("J", isShifted: false), at: 10), "クリックの前")
+
+    keys.waitForSecondPress(of: "J", at: 10) { count += 1 }
+    #expect(keys.takeSecondPress(.character("J", isShifted: false), at: 10.1))
+    #expect(!keys.takeSecondPress(.character("J", isShifted: false), at: 10.1))
+    #expect(count == 1)
+}
+
+@Test(arguments: [.character("F", isShifted: false), .character("J", isShifted: true), .escape, .shortcut(keyCode: j)]
+    as [KeyCapture.Key])
+func 間に別のキーを打ったら二回目とみなさない(key: KeyCapture.Key) {
+    let keys = MenuKeys(pid: getpid())
+    var count = 0
+    keys.waitForSecondPress(of: "J", at: 10) { count += 1 }
+    #expect(!keys.takeSecondPress(key, at: 10.1))
+    #expect(!keys.takeSecondPress(.character("J", isShifted: false), at: 10.1))
+    #expect(count == 0)
+}
+
+@Test func 終わったあとは二回目を待たない() {
+    let keys = MenuKeys(pid: getpid())
+    var count = 0
+    keys.waitForSecondPress(of: "J", at: 10) { count += 1 }
+    keys.stop("テスト")
+    #expect(!keys.takeSecondPress(.character("J", isShifted: false), at: 10.1))
+    #expect(count == 0)
+}
+
+@Test func 間隔を過ぎたら二回目とみなさない() {
+    let keys = MenuKeys(pid: getpid())
+    var count = 0
+    keys.waitForSecondPress(of: "J", at: 10) { count += 1 }
+    #expect(!keys.takeSecondPress(.character("J", isShifted: false), at: 10 + NSEvent.doubleClickInterval + 0.1))
+    #expect(count == 0)
+}
+
+@Test func 長押しの繰り返しは二回目と数えない() throws {
+    let keys = MenuKeys(pid: getpid())
+    var count = 0
+    keys.waitForSecondPress(of: "J", at: ProcessInfo.processInfo.systemUptime) { count += 1 }
+
+    let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: j, keyDown: true))
+    event.flags = []
+    event.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+    _ = keys.handle(.keyDown, event)
+    #expect(count == 0)
+
+    event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
+    #expect(keys.handle(.keyDown, event) == nil, "アプリには届けない")
+    _ = keys.handle(.keyDown, event)
+    #expect(count == 1)
 }
