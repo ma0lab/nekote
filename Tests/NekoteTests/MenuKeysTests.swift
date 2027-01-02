@@ -24,7 +24,7 @@ func 置き換えたイベントは本物の矢印キーと同じ形になる(is
     #expect(!CGEventFlags.maskAlphaShift.hasShortcutModifier)
 }
 
-@Test func ラベルの最後の文字をもう一度打つと一度だけ知らせる() {
+@MainActor @Test func ラベルの最後の文字をもう一度打つと一度だけ知らせる() {
     let keys = MenuKeys(pid: getpid())
     var count = 0
     #expect(!keys.takeSecondPress(.character("J", nil), at: 10), "クリックの前")
@@ -35,7 +35,7 @@ func 置き換えたイベントは本物の矢印キーと同じ形になる(is
     #expect(count == 1)
 }
 
-@Test(arguments: [.character("F", nil), .character("J", .shift), .character("J", .command), .escape, .shortcut(keyCode: j)]
+@MainActor @Test(arguments: [.character("F", nil), .character("J", .shift), .character("J", .command), .escape, .shortcut(keyCode: j)]
     as [KeyCapture.Key])
 func 間に別のキーを打ったら二回目とみなさない(key: KeyCapture.Key) {
     let keys = MenuKeys(pid: getpid())
@@ -46,7 +46,7 @@ func 間に別のキーを打ったら二回目とみなさない(key: KeyCaptur
     #expect(count == 0)
 }
 
-@Test func 終わったあとは二回目を待たない() {
+@MainActor @Test func 終わったあとは二回目を待たない() {
     let keys = MenuKeys(pid: getpid())
     var count = 0
     keys.waitForSecondPress(of: .character("J", nil), at: 10) { count += 1 }
@@ -55,7 +55,7 @@ func 間に別のキーを打ったら二回目とみなさない(key: KeyCaptur
     #expect(count == 0)
 }
 
-@Test func 間隔を過ぎたら二回目とみなさない() {
+@MainActor @Test func 間隔を過ぎたら二回目とみなさない() {
     let keys = MenuKeys(pid: getpid())
     var count = 0
     keys.waitForSecondPress(of: .character("J", nil), at: 10) { count += 1 }
@@ -63,7 +63,7 @@ func 間に別のキーを打ったら二回目とみなさない(key: KeyCaptur
     #expect(count == 0)
 }
 
-@Test func 長押しの繰り返しは二回目と数えない() throws {
+@MainActor @Test func 長押しの繰り返しは二回目と数えない() throws {
     let keys = MenuKeys(pid: getpid())
     var count = 0
     keys.waitForSecondPress(of: .character("J", nil), at: ProcessInfo.processInfo.systemUptime) { count += 1 }
@@ -80,7 +80,7 @@ func 間に別のキーを打ったら二回目とみなさない(key: KeyCaptur
     #expect(count == 1)
 }
 
-@Test func Commandを押したままの繰り返しはアプリに届けない() throws {
+@MainActor @Test func Commandを押したままの繰り返しはアプリに届けない() throws {
     let keys = MenuKeys(pid: getpid())
     let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: j, keyDown: true))
     event.flags = .maskCommand
@@ -88,7 +88,7 @@ func 間に別のキーを打ったら二回目とみなさない(key: KeyCaptur
     #expect(keys.handle(.keyDown, event) == nil)
 }
 
-@Test func 名前で探して押したあとはもう一度のreturnが二回目になる() {
+@MainActor @Test func 名前で探して押したあとはもう一度のreturnが二回目になる() {
     let keys = MenuKeys(pid: getpid())
     var count = 0
     keys.waitForSecondPress(of: .enter(nil), at: 10) { count += 1 }
@@ -96,7 +96,7 @@ func 間に別のキーを打ったら二回目とみなさない(key: KeyCaptur
     #expect(count == 1)
 }
 
-@Test func 二回目に使ったキーは離したこともアプリに届けない() throws {
+@MainActor @Test func 二回目に使ったキーは離したこともアプリに届けない() throws {
     let keys = MenuKeys(pid: getpid())
     keys.waitForSecondPress(of: .character("J", nil), at: ProcessInfo.processInfo.systemUptime) {}
     let press = try #require(CGEvent(keyboardEventSource: nil, virtualKey: j, keyDown: true))
@@ -108,7 +108,7 @@ func 間に別のキーを打ったら二回目とみなさない(key: KeyCaptur
     #expect(keys.handle(.keyUp, release) != nil)
 }
 
-@Test func Dockで押したあとはアプリが切り替わっても二回目を捨てる() throws {
+@MainActor @Test func Dockで押したあとはアプリが切り替わっても二回目を捨てる() throws {
     let keys = MenuKeys(pid: getpid())
     keys.waitForSecondPress(
         of: .character("J", nil), at: ProcessInfo.processInfo.systemUptime, survivesSwitch: true) {}
@@ -119,7 +119,7 @@ func 間に別のキーを打ったら二回目とみなさない(key: KeyCaptur
     #expect(keys.handle(.keyDown, event) != nil, "捨てるのは一度だけ")
 }
 
-@Test func Dockで押して切り替わったあとも別のキーは届き二回目を待つのをやめる() throws {
+@MainActor @Test func Dockで押して切り替わったあとも別のキーは届き二回目を待つのをやめる() throws {
     let keys = waitingAfterSwitch()
     let other = try #require(CGEvent(keyboardEventSource: nil, virtualKey: f, keyDown: true))
     let same = try #require(CGEvent(keyboardEventSource: nil, virtualKey: j, keyDown: true))
@@ -129,7 +129,7 @@ func 間に別のキーを打ったら二回目とみなさない(key: KeyCaptur
     #expect(keys.handle(.keyDown, same) != nil)
 }
 
-@Test func Dockで押して切り替わったあとの長押しの繰り返しは二回目と数えずに捨てる() throws {
+@MainActor @Test func Dockで押して切り替わったあとの長押しの繰り返しは二回目と数えずに捨てる() throws {
     let keys = waitingAfterSwitch()
     let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: j, keyDown: true))
     event.flags = []
@@ -140,7 +140,7 @@ func 間に別のキーを打ったら二回目とみなさない(key: KeyCaptur
     #expect(keys.handle(.keyDown, event) != nil, "捨てるのは一度だけ")
 }
 
-@Test func Dockで押して切り替わったあとにCommandと一緒に打ったキーは届く() throws {
+@MainActor @Test func Dockで押して切り替わったあとにCommandと一緒に打ったキーは届く() throws {
     let keys = waitingAfterSwitch()
     let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: j, keyDown: true))
     event.flags = .maskCommand
@@ -148,7 +148,7 @@ func 間に別のキーを打ったら二回目とみなさない(key: KeyCaptur
 }
 
 /// Dock で J を押し、アプリが切り替わったところ
-private func waitingAfterSwitch() -> MenuKeys {
+@MainActor private func waitingAfterSwitch() -> MenuKeys {
     let keys = MenuKeys(pid: getpid())
     keys.waitForSecondPress(
         of: .character("J", nil), at: ProcessInfo.processInfo.systemUptime, survivesSwitch: true) {}
@@ -156,21 +156,21 @@ private func waitingAfterSwitch() -> MenuKeys {
     return keys
 }
 
-@Test func アプリが切り替わったら二回目を待たない() {
+@MainActor @Test func アプリが切り替わったら二回目を待たない() {
     let keys = MenuKeys(pid: getpid())
     keys.waitForSecondPress(of: .character("J", nil), at: 10) {}
     keys.appSwitched()
     #expect(!keys.takeSecondPress(.character("J", nil), at: 10.1))
 }
 
-@Test func Dockで押したあとも起動キーを押したら二回目を待たない() {
+@MainActor @Test func Dockで押したあとも起動キーを押したら二回目を待たない() {
     let keys = MenuKeys(pid: getpid())
     keys.waitForSecondPress(of: .character("J", nil), at: 10, survivesSwitch: true) {}
     keys.stop("起動キー")
     #expect(!keys.takeSecondPress(.character("J", nil), at: 10.1))
 }
 
-@Test(arguments: [(j, .character("J", .command)), (returnKey, .enter(.command))] as [(UInt16, KeyCapture.Key)])
+@MainActor @Test(arguments: [(j, .character("J", .command)), (returnKey, .enter(.command))] as [(UInt16, KeyCapture.Key)])
 func Commandと一緒に二回打っても二回目を捨てる(keyCode: UInt16, key: KeyCapture.Key) throws {
     let keys = MenuKeys(pid: getpid())
     keys.waitForSecondPress(of: key, at: ProcessInfo.processInfo.systemUptime) {}
@@ -179,7 +179,7 @@ func Commandと一緒に二回打っても二回目を捨てる(keyCode: UInt16,
     #expect(keys.handle(.keyDown, event) == nil)
 }
 
-@Test func 文字のあとにCommandと一緒に打ったキーはアプリに届ける() throws {
+@MainActor @Test func 文字のあとにCommandと一緒に打ったキーはアプリに届ける() throws {
     let keys = MenuKeys(pid: getpid())
     var count = 0
     keys.waitForSecondPress(of: .character("J", nil), at: ProcessInfo.processInfo.systemUptime) { count += 1 }
@@ -189,7 +189,7 @@ func Commandと一緒に二回打っても二回目を捨てる(keyCode: UInt16,
     #expect(count == 0)
 }
 
-@Test(arguments: [49, 48, 53, 126, 125, 122] as [UInt16])
+@MainActor @Test(arguments: [49, 48, 53, 126, 125, 122] as [UInt16])
 func 二回目を待つ間もCommandと一緒に打った文字以外のキーはアプリに届ける(keyCode: UInt16) throws {
     let keys = MenuKeys(pid: getpid())
     var count = 0
