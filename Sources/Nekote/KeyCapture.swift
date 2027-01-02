@@ -42,6 +42,15 @@ final class KeyCapture {
             }
         }
 
+        /// ⌘ と一緒に打たれたキーのキーコード。⌘ なしなら空。
+        var commandKeyCodes: Set<UInt16> {
+            switch self {
+            case .character(let character, .command): Set([Keys.letters[character]].compactMap { $0 })
+            case .enter(.command): Keys.returns
+            default: []
+            }
+        }
+
         /// Keys に入れると、起動キーにも使えてしまうので、ここで読み替える。
         private static func character(for keyCode: UInt16) -> Character? {
             keyCode == Keys.keypadSlash ? "/" : Keys.character(for: keyCode)
@@ -71,7 +80,8 @@ final class KeyCapture {
 
         let key = Key(keyCode: keyCode, flags: event.flags, commandKeys: commandKeys)
         if case .shortcut = key {
-            emit(key)
+            // 決め手のキーを長押ししただけで、次のラベルを閉じないように
+            if !event.isRepeat { emit(key) }
             return event
         }
         swallowed.insert(keyCode)

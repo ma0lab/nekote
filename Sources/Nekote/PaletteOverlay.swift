@@ -9,6 +9,8 @@ final class PaletteOverlay {
         var place = ""
         var shortcut: String?
         var icon: NSImage?
+        /// ⌘ を押している間に出す数字
+        var number: Int?
     }
 
     struct Section {
@@ -20,14 +22,23 @@ final class PaletteOverlay {
         let selected: Int?
     }
 
+    /// 当てはまる部品
+    struct Target {
+        /// 画面の座標で
+        let frame: CGRect
+        /// 一覧に出ている
+        let isListed: Bool
+        /// ⌘ を押している間に出す数字。一覧の行と同じもの。
+        let number: Int?
+    }
+
     struct State {
         var typed = ""
         /// 読み終わった。それまでは、見つからなくても、そう出さない。
         var isReady = false
         var sections: [Section] = []
-        /// 当てはまる部品。画面の座標で。
-        var frames: [CGRect] = []
-        /// frames のうち、return で押すもの。部品ではないものを選んでいれば nil。
+        var targets: [Target] = []
+        /// targets のうち、return で押すもの。部品ではないものを選んでいれば nil。
         var selected: Int?
     }
 
@@ -70,6 +81,7 @@ private final class PaletteView: NSView {
     private static let faint = NSColor(hex: "#A4A4AA"), onHighlightFaint = NSColor(hex: "#5B4A10")
     private static let typedFont = NSFont.monospacedSystemFont(ofSize: 21, weight: .semibold)
     private static let titleFont = NSFont.systemFont(ofSize: 15), selectedFont = NSFont.systemFont(ofSize: 15, weight: .semibold)
+    private static let numberFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .bold), numberSize = CGSize(width: 21, height: 21)
     private static let smallFont = NSFont.systemFont(ofSize: 11.5), shortcutFont = NSFont.systemFont(ofSize: 13)
 
     private static let width: CGFloat = 540, inputHeight: CGFloat = 56, headerHeight: CGFloat = 29, rowHeight: CGFloat = 36
@@ -88,13 +100,20 @@ private final class PaletteView: NSView {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        let frames = state.frames.map { $0.offsetBy(dx: -area.minX, dy: -area.minY).insetBy(dx: -2, dy: -2) }
+        let frames = state.targets.map { $0.frame.offsetBy(dx: -area.minX, dy: -area.minY).insetBy(dx: -2, dy: -2) }
         let selected = state.selected.map { frames[$0] }
-        if let selected { drawTargets(frames, selected) }
-        if hasPalette { drawPalette(avoiding: selected) }
+        let numbers = zip(state.targets, frames).compactMap { target, frame in target.number.map { ($0, frame) } }
+        if selected != nil || !numbers.isEmpty { drawTargets(frames, selected) }
+        // 別の画面の部品に付けると、この画面の端に出てしまう
+        let local = numbers.filter { bounds.contains(CGPoint(x: $0.1.midX, y: $0.1.midY)) }
+        let boxes = LabelPosition.topLeft.place(local.map { _ in Self.numberSize }, on: local.map(\.1), in: bounds)
+        for ((number, _), box) in zip(local, boxes) { draw(number, isOnHighlight: false, in: box) }
+        if hasPalette {
+            drawPalette(avoiding: selected, others: zip(state.targets, frames).filter(\.0.isListed).map(\.1))
+        }
     }
 
-    private func drawTargets(_ frames: [CGRect], _ selected: CGRect) {
+    private func drawTargets(_ frames: [CGRect], _ selected: CGRect?) {
         Self.shade.setFill()
         bounds.fill()
         NSGraphicsContext.saveGraphicsState()
@@ -103,6 +122,7 @@ private final class PaletteView: NSView {
         NSGraphicsContext.restoreGraphicsState()
 
         for frame in frames where frame != selected { stroke(frame, Self.highlight, width: 1.5) }
+        guard let selected else { return }
         Self.highlight.withAlphaComponent(0.25).setFill()
         Self.shape(selected).fill()
         stroke(selected.insetBy(dx: -1, dy: -1), .black, width: 6)
@@ -120,11 +140,11 @@ private final class PaletteView: NSView {
         path.stroke()
     }
 
-    private func drawPalette(avoiding selected: CGRect?) {
+    private func drawPalette(avoiding selected: CGRect?, others: [CGRect]) {
         let isEmpty = state.isReady && state.sections.isEmpty && !state.typed.isEmpty
         let list = state.sections.reduce(0) { $0 + Self.headerHeight + Self.rowHeight * CGFloat($1.rows.count) + Self.gap }
         let size = CGSize(width: Self.width, height: Self.inputHeight + (isEmpty ? Self.rowHeight + Self.gap : list))
-        let box = Layout.palette(size, avoiding: selected, on: bounds)
+        let box = Layout.palette(size, avoiding: selected, others: others, on: bounds)
 
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
@@ -168,6 +188,12 @@ private final class PaletteView: NSView {
         }
         let text = isSelected ? Self.onHighlight : .white, faint = isSelected ? Self.onHighlightFaint : Self.faint
         var rest = frame.insetBy(dx: Self.edge - Self.rowInset, dy: 0)
+        if let number = row.number {
+            let size = Self.numberSize
+            draw(number, isOnHighlight: isSelected, in: CGRect(
+                x: rest.minX, y: rest.midY - size.height / 2, width: size.width, height: size.height))
+            rest = rest.divided(atDistance: size.width + 10, from: .minXEdge).remainder
+        }
         if let icon = row.icon {
             let side: CGFloat = 24
             icon.draw(in: CGRect(x: rest.minX, y: rest.midY - side / 2, width: side, height: side), from: .zero,
@@ -179,6 +205,19 @@ private final class PaletteView: NSView {
         rest.size.width -= hintWidth + 12
         let titleWidth = draw(row.title, isSelected ? Self.selectedFont : Self.titleFont, text, in: rest)
         draw(row.place, Self.smallFont, faint, in: rest.divided(atDistance: titleWidth + 10, from: .minXEdge).remainder)
+    }
+
+    private func draw(_ number: Int, isOnHighlight: Bool, in box: CGRect) {
+        let shape = Self.shape(box.insetBy(dx: 0.5, dy: 0.5), radius: 5)
+        (isOnHighlight ? Self.onHighlight : Self.highlight).setFill()
+        shape.fill()
+        Self.onHighlight.setStroke()
+        shape.stroke()
+        let text = NSAttributedString(string: "\(number)", attributes: [
+            .font: Self.numberFont, .foregroundColor: isOnHighlight ? Self.highlight : Self.onHighlight,
+        ])
+        let size = text.size()
+        text.draw(at: CGPoint(x: box.midX - size.width / 2, y: box.midY - size.height / 2))
     }
 
     /// 上下の中央に1行で書いて、幅を返す。入りきらなければ、終わりを省く。

@@ -24,7 +24,10 @@ public enum Layout {
     }
 
     /// パレットを置く所。画面の上のほうの中央に置き、選んでいる部品を隠すときは、左、右、下の順に空いている所へ移す。
-    public static func palette(_ size: CGSize, avoiding selected: CGRect?, on screen: CGRect) -> CGRect {
+    /// others は、できれば隠したくない部品。
+    public static func palette(
+        _ size: CGSize, avoiding selected: CGRect?, others: [CGRect] = [], on screen: CGRect
+    ) -> CGRect {
         let margin: CGFloat = 24
         let center = screen.midX - size.width / 2, bottom = screen.maxY - margin - size.height
         // 打つ欄が動かないように、上の端をそろえる
@@ -32,7 +35,10 @@ public enum Layout {
         let places = [
             (center, top), (screen.minX + margin, top), (screen.maxX - margin - size.width, top), (center, bottom),
         ].map { CGRect(origin: CGPoint(x: $0.0, y: $0.1), size: size) }
-        return places.first { selected?.intersects($0) != true } ?? places[0]
+        func hidden(_ place: CGRect) -> (Int, Int) {
+            (selected?.intersects(place) == true ? 1 : 0, others.count { $0.intersects(place) })
+        }
+        return places.min { hidden($0) < hidden($1) } ?? places[0]
     }
 
     /// スクロールする所を、左右の一覧を除く前の広さの順に並べる。

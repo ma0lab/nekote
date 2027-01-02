@@ -38,6 +38,9 @@ final class HintController {
     private struct Search {
         let overlay: PaletteOverlay
         var input = SearchInput()
+        /// ⌘ だけを押している。その間は、一覧の行と部品に、数字を出す。
+        var isHoldingCommand = false
+        var commandMonitor: Any?
         /// 部品の名前
         var names: [String] = []
         var apps: [InstalledApp] = []
@@ -47,6 +50,7 @@ final class HintController {
 
         func close() {
             isCancelled.withLock { $0 = true }
+            if let commandMonitor { NSEvent.removeMonitor(commandMonitor) }
             overlay.close()
         }
     }
@@ -68,6 +72,9 @@ final class HintController {
         let menuOwner: pid_t
         var isInDock = false
     }
+
+    /// パレットで、1つの種類を出す行の数
+    private static let rowLimit = 4
 
     private var session: Session?
     /// 最後に押したラベルで開いたメニュー
@@ -140,14 +147,28 @@ final class HintController {
     }
 
     /// 続けて押すモードの、次のラベルを出す。focusedInput は、押す前に文字を打てる状態だった入力欄。
-    private func beginNext(focusedInput: AXUIElement?) {
+    /// key は、前のラベルの決め手になったキー。
+    private func beginNext(focusedInput: AXUIElement?, after key: KeyCapture.Key? = nil) {
         begin()
+        if let key { takeSecondPress(of: key) }
         let watch = ScreenWatch(at: ProcessInfo.processInfo.systemUptime)
         session?.isRepeating = true
         session?.focusedInput = focusedInput
         session?.inputBeforePress = focusedInput
         session?.watch = watch
         collect(after: watch.interval)
+    }
+
+    /// ⌘ と一緒に打たれたキーの2回目が、ショートカットとしてアプリに届かないように、ダブルクリックの間隔だけ受け取る。
+    private func takeSecondPress(of key: KeyCapture.Key) {
+        guard let keys = session?.keys else { return }
+        let usual = keys.commandKeys, widened = usual.union(key.commandKeyCodes)
+        guard widened != usual else { return }
+        keys.commandKeys = widened
+        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval) { [weak keys] in
+            // その間にパレットを開いていれば、パレット用のキーを残す
+            if let keys, keys.commandKeys == widened { keys.commandKeys = usual }
+        }
     }
 
     private func collect(after delay: TimeInterval = 0) {
@@ -320,7 +341,7 @@ final class HintController {
         [.character("/", nil), .character("/", .command)].contains(key) && !config.characters.contains("/")
     }
 
-    /// パレットを出している間に、⌘ と一緒に受け取るキーを決める。key は、最後に打たれたキー。
+    /// パレットを出している間に、⌘ と一緒に受け取るキーを決める。key は、パレットを開くキーか、そのあとに ⌘ なしで打たれた文字。
     private func takeCommandKeys(after key: KeyCapture.Key) {
         guard case .character(_, let modifier) = key else { return }
         session?.keys.commandKeys = config.paletteKeys(isHoldingCommand: modifier == .command)
@@ -332,7 +353,12 @@ final class HintController {
         let targets = shown.targets.map { (element: $0.element, isInput: $0.isInput) }
         shown.overlay.close()
         takeCommandKeys(after: key)
-        let search = Search(overlay: PaletteOverlay(window: shown.window))
+        var search = Search(overlay: PaletteOverlay(window: shown.window))
+        search.isHoldingCommand = CGEventSource.flagsState(.combinedSessionState).isOnlyCommand
+        search.commandMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] in
+            self?.session?.search?.isHoldingCommand = $0.cgEvent?.flags.isOnlyCommand == true
+            self?.drawSearch()
+        }
         self.session?.search = search
         drawSearch()
 
@@ -378,19 +404,28 @@ final class HintController {
     }
 
     private func search(_ key: KeyCapture.Key, at time: TimeInterval) {
-        guard let session, let search = session.search, let shown = session.shown else { return }
-        var input = search.input
-        takeCommandKeys(after: key)
-        let canHandle = switch key {
-        case .enter: input.isTargetFixed
-        case .tab, .down: input.canMove(by: 1)
-        case .up: input.canMove(by: -1)
-        default: true
+        guard let session, var input = session.search?.input else { return }
+        let number = input.typed.isEmpty ? nil : key.number, numbered = input.numbered(limit: Self.rowLimit)
+        // 狭めるだけにする。⌘ つきの文字で広げると、「/」だけで開いたときに、⌘W などがアプリに届かなくなる。
+        if case .character(_, let modifier) = key, modifier != .command { takeCommandKeys(after: key) }
+        let canHandle = if let number {
+            input.isReady || numbered.count >= number
+        } else {
+            switch key {
+            case .enter: input.isTargetFixed
+            case .tab, .down: input.canMove(by: 1)
+            case .up: input.canMove(by: -1)
+            default: true
+            }
         }
         // 待たせているキーがあれば、打たれた順を守るために、続くキーも待たせる
         guard canHandle, session.pending.isEmpty else {
             self.session?.pending.append((key, time))
             return
+        }
+        if let number {
+            guard numbered.count >= number else { return NSSound.beep() }
+            return choose(input.matches[numbered[number - 1]], modifier: nil, key: key, at: time)
         }
         switch key {
         case .character(let character, _): input.type(character)
@@ -404,16 +439,22 @@ final class HintController {
         case .up: input.move(by: -1)
         case .enter(let modifier):
             guard let target = input.target else { return NSSound.beep() }
-            switch target.source {
-            case .targets: press(shown.targets[target.index], modifier: modifier, key: key, at: time)
-            case .apps: open(search.apps[target.index], key: key, at: time)
-            case .commands: run(search.commands[target.index], key: key, at: time)
-            }
-            return
+            return choose(target, modifier: modifier, key: key, at: time)
         default: return
         }
         self.session?.search?.input = input
         drawSearch()
+    }
+
+    private func choose(
+        _ match: SearchInput.Match, modifier: KeyCapture.Modifier?, key: KeyCapture.Key, at time: TimeInterval
+    ) {
+        guard let search = session?.search, let shown = session?.shown else { return }
+        switch match.source {
+        case .targets: press(shown.targets[match.index], modifier: modifier, key: key, at: time)
+        case .apps: open(search.apps[match.index], key: key, at: time)
+        case .commands: run(search.commands[match.index], key: key, at: time)
+        }
     }
 
     private func drawSearch() {
@@ -421,17 +462,34 @@ final class HintController {
         let input = search.input
         // 決まる前に見せると、return で別のものが動くことがある
         let selected = input.isTargetFixed ? input.selected : nil
-        let sections = input.sections(limit: 4).map { section in
+        let found = input.sections(limit: Self.rowLimit)
+        let numbered = search.isHoldingCommand ? input.numbered(limit: Self.rowLimit) : []
+        // 起動キーの数字は、打っても選べないので出さない
+        let taken = config.paletteKeys(isHoldingCommand: false)
+        func number(of index: Int) -> Int? {
+            guard let number = numbered.firstIndex(of: index).map({ $0 + 1 }),
+                  let keyCode = Keys.letters[Character("\(number)")], taken.contains(keyCode) else { return nil }
+            return number
+        }
+        let sections = found.map { section in
             PaletteOverlay.Section(
                 title: title(of: section.source), count: section.count,
-                rows: input.matches[section.rows].map { row($0, in: search) },
+                rows: section.rows.map { index in
+                    var row = row(input.matches[index], in: search)
+                    row.number = number(of: index)
+                    return row
+                },
                 selected: selected.flatMap { section.rows.contains($0) ? $0 - section.rows.lowerBound : nil })
         }
         // 部品は、いつも matches の先頭に並ぶ
         let targets = input.matches.prefix { $0.source == .targets }
         search.overlay.update(.init(
             typed: input.typed, isReady: input.isReady, sections: sections,
-            frames: targets.map { shown.targets[$0.index].frame },
+            targets: targets.enumerated().map { index, match in
+                .init(
+                    frame: shown.targets[match.index].frame, isListed: found.first?.rows.contains(index) == true,
+                    number: number(of: index))
+            },
             selected: selected.flatMap { targets.indices.contains($0) ? $0 : nil }))
     }
 
@@ -492,18 +550,18 @@ final class HintController {
         menuKeys?.start()
         let point = CGPoint(x: frame.midX, y: frame.midY)
         Mouse.click(at: point, button: button, flags: modifier == .command ? .maskCommand : [])
-        // 入力欄では、続けて打った文字をそのまま入れる
-        if modifier == nil, !target.isInput {
+        // 入力欄では、続けて打った文字をそのまま入れる。⌘ と一緒の数字は、文字にならないので、2回目を待つ。
+        if modifier == nil, !target.isInput || key.number != nil {
             menuKeys?.waitForSecondPress(of: key, at: time) { [weak self] in
                 self?.log.notice("ダブルクリック")
                 Mouse.click(at: point, button: .left, count: 2)
                 // 画面が変わるので、次のラベルを待ち直す
                 guard let self, self.session?.isRepeating == true else { return }
                 self.cancel("ダブルクリック")
-                self.beginNext(focusedInput: focusedInput)
+                self.beginNext(focusedInput: focusedInput, after: key)
             }
         }
-        if continues { beginNext(focusedInput: focusedInput) }
+        if continues { beginNext(focusedInput: focusedInput, after: key) }
     }
 
     private func open(_ app: InstalledApp, key: KeyCapture.Key, at time: TimeInterval) {
@@ -520,7 +578,7 @@ final class HintController {
         guard let session else { return }
         finish("メニューの操作", owner: session.app.processIdentifier, key: key, at: time)
         perform(kAXPressAction, on: command.element)
-        if session.isRepeating { beginNext(focusedInput: session.focusedInput) }
+        if session.isRepeating { beginNext(focusedInput: session.focusedInput, after: key) }
     }
 
     /// 何かを選んで、ラベルかパレットを閉じる。owner は、選んだものを持つアプリ。
@@ -600,6 +658,12 @@ private extension Duration {
 }
 
 private extension KeyCapture.Key {
+    /// ⌘ と一緒に打たれた、1〜9 の数字
+    var number: Int? {
+        guard case .character(let character, .command) = self, let number = character.wholeNumberValue else { return nil }
+        return number > 0 ? number : nil
+    }
+
     /// 記録用。打った文字は含めない。
     var kind: String {
         switch self {

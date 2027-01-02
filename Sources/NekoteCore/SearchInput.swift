@@ -74,6 +74,12 @@ public struct SearchInput {
         if !matches.isEmpty { selected = (selected + step + matches.count) % matches.count }
     }
 
+    /// 一覧に出ている行のうち、上から9つまで。matches の中での番号で、並びの順に、数字の1から付ける。
+    /// 先に並ぶ種類をまだ読んでいなければ、数字が変わるので入れない。
+    public func numbered(limit: Int) -> [Int] {
+        sections(limit: limit).flatMap(\.rows).prefix(9).filter(isFixed)
+    }
+
     /// 種類ごとに limit 個までを出す。選んでいるものが入るように、出す所をずらす。
     public func sections(limit: Int) -> [Section] {
         SearchSource.allCases.compactMap { source in
