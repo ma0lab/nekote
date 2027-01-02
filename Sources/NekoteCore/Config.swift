@@ -44,11 +44,22 @@ public struct Config: Equatable {
 
     public var characters: [Character] { Array(labelCharacters.uppercased()) }
 
-    /// ⌘ と一緒に打っても、ラベルの文字とみなすキー。起動キーは、ラベルを閉じられるように除く。
-    public var commandClickKeys: Set<UInt16> {
-        var keys = Set(characters.compactMap { Keys.letters[$0] })
-        if case .combination(let hotkey) = Trigger(hotkey), hotkey.modifiers == .command { keys.remove(hotkey.keyCode) }
-        return keys
+    /// ⌘ と一緒に打っても、ラベルの文字か、パレットを開く「/」とみなすキー。
+    public var commandKeys: Set<UInt16> {
+        withoutHotkey(Keys.slashes.union(characters.compactMap { Keys.letters[$0] }))
+    }
+
+    /// パレットを出している間に、⌘ と一緒に打っても受け取るキー。
+    /// ⌘ を押したまま開いて、離すのが遅れても、⌘Q や ⌘↓ がアプリに届かないように、離すまでは、使うキーを全部受け取る。
+    public func paletteKeys(isHoldingCommand: Bool) -> Set<UInt16> {
+        guard isHoldingCommand else { return Keys.returns }
+        return withoutHotkey(Keys.returns.union(Keys.letters.values).union(Keys.slashes).union([Keys.up, Keys.down]))
+    }
+
+    /// 起動キーは、ラベルやパレットを閉じられるように除く。
+    private func withoutHotkey(_ keys: Set<UInt16>) -> Set<UInt16> {
+        guard case .combination(let key) = Trigger(hotkey), key.modifiers == .command else { return keys }
+        return keys.subtracting([key.keyCode])
     }
 
     private func validate() throws {

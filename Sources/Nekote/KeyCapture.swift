@@ -8,22 +8,18 @@ final class KeyCapture {
     enum Key: Equatable {
         case character(Character, Modifier?)
         case enter(Modifier?)
-        case delete, escape, space, tab, other
+        case delete, escape, space, tab, up, down, other
         /// Delete の長押しの繰り返し。ほかのキーの繰り返しは、伝えない。
         case repeatedDelete
         /// ⌘ などと一緒に押されたキー。横取りせず、そのまま通す。
         case shortcut(keyCode: UInt16)
 
-        /// commandKeys は、⌘ と一緒に押されても受け取るキー。文字と return だけを選べる。
+        /// commandKeys は、⌘ と一緒に押されても受け取るキー。
         /// Delete は、いつも受け取る。⌘ を押したまま打ち直すと、Finder ではファイルがゴミ箱へ入ってしまう。
         init(keyCode: UInt16, flags: CGEventFlags, commandKeys: Set<UInt16> = []) {
-            if flags.isOnlyCommand, commandKeys.contains(keyCode), let character = Self.character(for: keyCode) {
-                self = .character(character, .command)
-            } else if flags.isOnlyCommand, commandKeys.contains(keyCode), Keys.returns.contains(keyCode) {
-                self = .enter(.command)
-            } else if flags.isOnlyCommand, keyCode == Keys.delete {
-                self = .delete
-            } else if flags.hasShortcutModifier {
+            let isTaken = flags.isOnlyCommand && (commandKeys.contains(keyCode) || keyCode == Keys.delete)
+            let modifier: Modifier? = isTaken ? .command : flags.contains(.maskShift) ? .shift : nil
+            if flags.hasShortcutModifier, !isTaken {
                 self = .shortcut(keyCode: keyCode)
             } else if keyCode == Keys.escape {
                 self = .escape
@@ -32,11 +28,15 @@ final class KeyCapture {
             } else if keyCode == Keys.space {
                 self = .space
             } else if Keys.returns.contains(keyCode) {
-                self = .enter(flags.contains(.maskShift) ? .shift : nil)
+                self = .enter(modifier)
             } else if keyCode == Keys.tab {
                 self = .tab
+            } else if keyCode == Keys.up {
+                self = .up
+            } else if keyCode == Keys.down {
+                self = .down
             } else if let character = Self.character(for: keyCode) {
-                self = .character(character, flags.contains(.maskShift) ? .shift : nil)
+                self = .character(character, modifier)
             } else {
                 self = .other
             }

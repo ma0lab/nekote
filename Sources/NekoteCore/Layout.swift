@@ -23,17 +23,16 @@ public enum Layout {
         }
     }
 
-    /// 名前を打つ欄を置く所。window の下の中央に置き、選んでいる部品を隠すときは、上に置く。
-    public static func searchBox(_ size: CGSize, in window: CGRect, avoiding selected: CGRect?, on screen: CGRect) -> CGRect {
+    /// パレットを置く所。画面の上のほうの中央に置き、選んでいる部品を隠すときは、左、右、下の順に空いている所へ移す。
+    public static func palette(_ size: CGSize, avoiding selected: CGRect?, on screen: CGRect) -> CGRect {
         let margin: CGFloat = 24
-        let area = screen.insetBy(dx: margin, dy: margin)
-        func box(y: CGFloat) -> CGRect {
-            CGRect(x: max(min(window.midX - size.width / 2, area.maxX - size.width), area.minX),
-                   y: max(min(y, area.maxY - size.height), area.minY), width: size.width, height: size.height)
-        }
-        let bottom = box(y: window.maxY - margin - size.height)
-        guard let selected, selected.intersects(bottom) else { return bottom }
-        return box(y: window.minY + margin)
+        let center = screen.midX - size.width / 2, bottom = screen.maxY - margin - size.height
+        // 打つ欄が動かないように、上の端をそろえる
+        let top = max(min(screen.minY + screen.height * 0.18, bottom), screen.minY + margin)
+        let places = [
+            (center, top), (screen.minX + margin, top), (screen.maxX - margin - size.width, top), (center, bottom),
+        ].map { CGRect(origin: CGPoint(x: $0.0, y: $0.1), size: size) }
+        return places.first { selected?.intersects($0) != true } ?? places[0]
     }
 
     /// スクロールする所を、左右の一覧を除く前の広さの順に並べる。

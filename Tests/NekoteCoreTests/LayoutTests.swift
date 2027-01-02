@@ -143,18 +143,18 @@ func 画面に見えていなければ切り取れない(frame: CGRect) {
         == [CGRect(x: 900, y: 0, width: 100, height: 800), list])
 }
 
-@Test func 名前を打つ欄は下の中央に置き選んだ部品を隠すなら上に置く() {
-    let screen = CGRect(x: 0, y: 0, width: 1400, height: 900), size = CGSize(width: 320, height: 46)
-    let window = CGRect(x: 100, y: 100, width: 800, height: 600)
-    func box(_ window: CGRect, avoiding selected: CGRect? = nil) -> CGRect {
-        Layout.searchBox(size, in: window, avoiding: selected, on: screen)
+@Test func パレットは上の中央に置き選んだ部品を隠すなら空いている所へ移す() {
+    let size = CGSize(width: 540, height: 400)
+    func palette(avoiding selected: CGRect? = nil, size: CGSize = size) -> CGPoint {
+        Layout.palette(size, avoiding: selected, on: screen).origin
     }
-    #expect(box(window) == CGRect(x: 340, y: 630, width: 320, height: 46))
-    #expect(box(window, avoiding: CGRect(x: 200, y: 200, width: 50, height: 20)).minY == 630)
-    #expect(box(window, avoiding: CGRect(x: 400, y: 640, width: 50, height: 20)).minY == 124)
-    // 小さな窓が画面の端にあっても、画面からはみ出さない
-    #expect(screen.contains(box(CGRect(x: 1380, y: 880, width: 60, height: 60))))
-    #expect(screen.contains(box(CGRect(x: -100, y: -100, width: 150, height: 50))))
+    #expect(palette() == CGPoint(x: 450, y: 162))
+    #expect(palette(avoiding: CGRect(x: 20, y: 20, width: 50, height: 20)) == CGPoint(x: 450, y: 162))
+    #expect(palette(avoiding: CGRect(x: 700, y: 300, width: 50, height: 20)) == CGPoint(x: 24, y: 162), "左")
+    #expect(palette(avoiding: CGRect(x: 500, y: 300, width: 50, height: 20)) == CGPoint(x: 876, y: 162), "右")
+    #expect(palette(avoiding: CGRect(x: 0, y: 200, width: 1440, height: 20)) == CGPoint(x: 450, y: 476), "下")
+    #expect(palette(avoiding: screen) == CGPoint(x: 450, y: 162), "空いている所がない")
+    #expect(palette(size: CGSize(width: 540, height: 800)).y == 76, "長い一覧は、下にはみ出さない高さまで上げる")
 }
 
 private let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)

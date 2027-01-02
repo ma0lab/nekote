@@ -23,6 +23,8 @@ func ほかの修飾キーがあればShiftがあっても横取りしない(mod
         #expect(KeyCapture.Key(keyCode: Keys.delete, flags: flags) == .delete)
         #expect(KeyCapture.Key(keyCode: Keys.space, flags: flags) == .space)
         #expect(KeyCapture.Key(keyCode: Keys.tab, flags: flags) == .tab)
+        #expect(KeyCapture.Key(keyCode: Keys.up, flags: flags) == .up)
+        #expect(KeyCapture.Key(keyCode: Keys.down, flags: flags) == .down)
     }
 }
 
@@ -63,4 +65,12 @@ func DeleteはCommandだけと一緒ならラベルの文字を消す(commandKey
 @Test(arguments: [44, 75] as [UInt16])
 func テンキーのスラッシュも同じ文字とみなす(keyCode: UInt16) {
     #expect(KeyCapture.Key(keyCode: keyCode, flags: []) == .character("/", nil))
+}
+
+@Test func 上下の矢印は頼まれたときだけCommandと一緒でも受け取る() {
+    for (code, key) in [(Keys.up, .up), (Keys.down, .down)] as [(UInt16, KeyCapture.Key)] {
+        #expect(KeyCapture.Key(keyCode: code, flags: .maskCommand) == .shortcut(keyCode: code))
+        #expect(KeyCapture.Key(keyCode: code, flags: .maskCommand, commandKeys: [code]) == key)
+        #expect(KeyCapture.Key(keyCode: code, flags: [.maskCommand, .maskShift], commandKeys: [code]) == .shortcut(keyCode: code))
+    }
 }
