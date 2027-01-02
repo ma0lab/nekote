@@ -52,7 +52,7 @@ public struct Config: Equatable {
     /// パレットを出している間に、⌘ と一緒に打っても受け取るキー。
     /// ⌘ を押したまま開いて、離すのが遅れても、⌘Q や ⌘↓ がアプリに届かないように、離すまでは、使うキーを全部受け取る。
     public func paletteKeys(isHoldingCommand: Bool) -> Set<UInt16> {
-        guard isHoldingCommand else { return Keys.returns }
+        guard isHoldingCommand else { return withoutHotkey(Keys.returns.union(Keys.digits)) }
         return withoutHotkey(Keys.returns.union(Keys.letters.values).union(Keys.slashes).union([Keys.up, Keys.down]))
     }
 

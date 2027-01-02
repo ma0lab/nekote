@@ -131,3 +131,26 @@ private func input(_ typed: String) -> SearchInput {
     #expect(input.matches == [match(.targets, 3), match(.commands, 0)])
     #expect(!input.canMove(by: 1), "アプリが、間に入るかもしれない")
 }
+
+@Test func 出ている行に上から九つまで数字を付ける() {
+    var input = SearchInput()
+    input.add(names((1...6).map { "Item \($0)" }), for: .targets)
+    input.add(names((1...3).map { "Item \($0)" }), for: .apps)
+    input.add(names((1...4).map { "Item \($0)" }), for: .commands)
+    #expect(input.numbered(limit: 4).isEmpty)
+    for character in "item" { input.type(character) }
+    #expect(input.numbered(limit: 4) == [0, 1, 2, 3, 6, 7, 8, 9, 10])
+    for _ in 0..<5 { input.move(by: 1) }
+    #expect(input.numbered(limit: 4) == [2, 3, 4, 5, 6, 7, 8, 9, 10], "出す所がずれたら、出ている行に付け直す")
+}
+
+@Test func 先に並ぶ種類を読み終わった行にだけ数字を付ける() {
+    var input = SearchInput()
+    input.type("s")
+    input.add(apps, for: .apps)
+    #expect(input.numbered(limit: 4).isEmpty)
+    input.add(targets, for: .targets)
+    #expect(input.numbered(limit: 4) == [0, 1, 2, 3])
+    input.add(commands, for: .commands)
+    #expect(input.numbered(limit: 4) == [0, 1, 2, 3, 4])
+}

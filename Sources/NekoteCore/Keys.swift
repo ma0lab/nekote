@@ -15,6 +15,8 @@ public enum Keys {
     public static let delete: UInt16 = 51
     public static let keypadSlash: UInt16 = 75
     static let slashes: Set<UInt16> = [letters["/"]!, keypadSlash]
+    /// 1〜9。パレットで、⌘ と一緒に打つ。
+    static let digits = Set("123456789".compactMap { letters[$0] })
     public static let up: UInt16 = 126
     public static let down: UInt16 = 125
     /// return と、テンキーの enter

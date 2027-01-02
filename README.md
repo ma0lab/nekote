@@ -58,6 +58,7 @@ It's made for macOS 14 or later, but I've only tried it on macOS 27.
 | Tab, while labels are showing | Keep going: new labels appear after each click. Press it again to go back to one click |
 | /, while labels are showing | Open the palette. Type part of a name, then press Return to click the button, open the app, or run the menu item. If / is one of your label letters, it stays a label letter and the palette is off |
 | Tab or the down arrow, in the palette | Move to the next match. The up arrow goes back |
+| Command, in the palette | Show numbers on the first nine rows, and the same numbers on the buttons behind the palette. Press one while you hold Command to pick it |
 | Delete, with nothing typed in the palette | Go back to the labels |
 | Space, while labels are showing | Start scrolling the widest area. A frame shows you where |
 | Tab, while you're scrolling | Move to the next area, such as a sidebar |
@@ -66,8 +67,8 @@ It's made for macOS 14 or later, but I've only tried it on macOS 27.
 
 A mouse click, a scroll, or switching apps hides the labels too.
 So does a shortcut such as ⌘W, which still works as usual. While labels are showing, Command with a label letter, / or Delete goes to the labels, not the app.
-The palette lists buttons first, then apps, then menu items. For a button, Return works with Shift, Command and twice, just like the last letter.
-While the palette is open, only Command with Return or Delete stays with Nekote. Other shortcuts go to the app and hide everything. If you were still holding Command when you opened it, letters and the up and down arrows stay with Nekote too, until you type a letter without it.
+The palette lists buttons first, then apps, then menu items. For a button, Return works with Shift, Command and twice, just like the last letter. Press a number twice while you hold Command, and it double-clicks.
+While the palette is open, only Command with Return, Delete or 1 to 9 stays with Nekote. Other shortcuts go to the app and hide everything. If you were still holding Command when you opened it, letters and the up and down arrows stay with Nekote too, until you type a letter without it.
 The palette leaves out menu items you can't use right now. It also leaves out the ones that skip a confirmation, such as restarting without being asked first, and the ones with no shortcut that only show up while you hold a key such as Option.
 While you keep going, the labels swap their colors. New ones wait until the screen settles, and until any menu you opened closes.
 It ends when you hide the labels, start scrolling, or move to a text field, so you can type right away.

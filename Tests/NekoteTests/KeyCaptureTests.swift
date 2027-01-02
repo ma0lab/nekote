@@ -74,3 +74,12 @@ func テンキーのスラッシュも同じ文字とみなす(keyCode: UInt16) 
         #expect(KeyCapture.Key(keyCode: code, flags: [.maskCommand, .maskShift], commandKeys: [code]) == .shortcut(keyCode: code))
     }
 }
+
+@Test func Commandと一緒に打ったキーだけは2回目を受け取るキーコードが分かる() {
+    let one: UInt16 = 18
+    for (code, expected) in [(one, Set([one])), (f, Set([f])), (36, Keys.returns), (76, Keys.returns)] {
+        #expect(KeyCapture.Key(keyCode: code, flags: .maskCommand, commandKeys: [code]).commandKeyCodes == expected)
+        #expect(KeyCapture.Key(keyCode: code, flags: []).commandKeyCodes.isEmpty)
+        #expect(KeyCapture.Key(keyCode: code, flags: .maskShift).commandKeyCodes.isEmpty)
+    }
+}

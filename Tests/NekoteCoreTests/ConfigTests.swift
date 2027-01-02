@@ -83,7 +83,9 @@ func 正しくない設定は受け付けない(text: String) {
 @Test func パレットではCommandを押している間だけ使うキーを全部受け取る() {
     let j: UInt16 = 38, q: UInt16 = 12
     var config = Config()
-    #expect(config.paletteKeys(isHoldingCommand: false) == Keys.returns)
+    let one: UInt16 = 18, nine: UInt16 = 25, zero: UInt16 = 29
+    #expect(config.paletteKeys(isHoldingCommand: false) == Keys.returns.union(Keys.digits))
+    #expect(Keys.digits.count == 9 && Keys.digits.isSuperset(of: [one, nine]) && !Keys.digits.contains(zero))
     let keys = config.paletteKeys(isHoldingCommand: true)
     #expect(keys.isSuperset(of: Keys.returns.union([j, q, Keys.keypadSlash, Keys.up, Keys.down])))
     #expect(!keys.contains(Keys.space) && !keys.contains(Keys.tab))
@@ -91,4 +93,6 @@ func 正しくない設定は受け付けない(text: String) {
     #expect(config.paletteKeys(isHoldingCommand: true) == keys.subtracting([j]))
     config.hotkey = "shift+cmd+j"
     #expect(config.paletteKeys(isHoldingCommand: true) == keys)
+    config.hotkey = "cmd+1"
+    #expect(!config.paletteKeys(isHoldingCommand: false).contains(one))
 }

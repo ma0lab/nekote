@@ -154,6 +154,14 @@ func 画面に見えていなければ切り取れない(frame: CGRect) {
     #expect(palette(avoiding: CGRect(x: 500, y: 300, width: 50, height: 20)) == CGPoint(x: 876, y: 162), "右")
     #expect(palette(avoiding: CGRect(x: 0, y: 200, width: 1440, height: 20)) == CGPoint(x: 450, y: 476), "下")
     #expect(palette(avoiding: screen) == CGPoint(x: 450, y: 162), "空いている所がない")
+    func palette(avoiding selected: CGRect? = nil, others: [CGRect]) -> CGPoint {
+        Layout.palette(size, avoiding: selected, others: others, on: screen).origin
+    }
+    let center = CGRect(x: 700, y: 300, width: 50, height: 20), left = CGRect(x: 30, y: 300, width: 50, height: 20)
+    #expect(palette(others: [center]) == CGPoint(x: 24, y: 162))
+    #expect(palette(others: [center, left]) == CGPoint(x: 876, y: 162), "ほかの部品も、できれば隠さない")
+    #expect(palette(avoiding: left, others: [CGRect(x: 900, y: 170, width: 500, height: 700)]) == CGPoint(x: 450, y: 162),
+            "選んでいる部品を隠さないことを先にする")
     #expect(palette(size: CGSize(width: 540, height: 800)).y == 76, "長い一覧は、下にはみ出さない高さまで上げる")
 }
 
