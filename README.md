@@ -11,6 +11,7 @@ And no mouse survives a cat.
 ## Features
 
 - Labels for buttons, links, text fields and the menu bar of the app in front
+- Press the hotkey again for the Dock and the icons on the right side of the menu bar, even if the Dock is hidden
 - Works in native apps, Electron apps and Chrome, with nothing to set up per app
 - Labels use the keys your fingers reach most easily, or the ones you pick
 - Press / and type a name to find a button. Japanese names match as you type how they sound, such as `hozon` for 保存
@@ -25,7 +26,7 @@ And no mouse survives a cat.
 
 - Search can't find icons that have no name, and it misreads some Japanese words
 - Scrolling finds pages, lists and sidebars, but not every box that scrolls, such as a short one inside a page
-- No labels for the icons on the right side of the menu bar
+- No labels inside the panels that some menu bar icons open, such as Sound or Control Center
 - Some websites draw their own dropdowns, and W, A, S and D don't work in all of them
 - W, A, S and D stay letters in menus with a search field, such as Help
 - Apps that draw their own screen, such as games, have nothing to label
@@ -46,7 +47,8 @@ It's made for macOS 14 or later, but I've only tried it on macOS 27.
 
 | Key | What it does |
 | --- | --- |
-| Right Command, twice | Show or hide labels |
+| Right Command, twice | Show labels |
+| Right Command, twice, while labels are showing | Move the labels to the Dock and the right side of the menu bar. Once more hides them |
 | The letters on a label | Click it |
 | Shift with the last letter | Right-click it |
 | Command with the last letter | Command-click it, to open a link in a new tab or select several files |
@@ -67,6 +69,8 @@ So does a shortcut such as ⌘W, which still works as usual. While labels are sh
 While you're finding, only Command with Return or Delete stays with Nekote. Other shortcuts go to the app and hide everything.
 While you keep going, the labels swap their colors. New ones wait until the screen settles, and until any menu you opened closes.
 It ends when you hide the labels, start scrolling, or move to a text field, so you can type right away.
+In the Dock, Shift opens the icon's menu, and the last letter twice or with Command is the same as once. Tab and Space do nothing there or in the menu bar.
+If the Dock hides itself, Nekote moves the pointer to the edge of the screen to bring it out, then puts the pointer back.
 While you're scrolling, a small WASD label stays on screen, and other keys do nothing.
 A click, switching apps, or a shortcut such as ⌘C stops scrolling too. Show the labels again to go straight back to clicking.
 

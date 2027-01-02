@@ -2,7 +2,7 @@ import ApplicationServices
 import Foundation
 import NekoteCore
 
-/// 前面のアプリから、押せる部品の見えている範囲を集める。
+/// 押せる部品の見えている範囲を集める。
 struct TargetCollector {
     struct Outcome {
         private(set) var candidates: [Candidate] = []
@@ -32,6 +32,7 @@ struct TargetCollector {
         "AXButton": .control, "AXCheckBox": .control, "AXRadioButton": .control, "AXMenuButton": .control,
         "AXLink": .control, "AXTextField": .input, "AXTextArea": .input, "AXComboBox": .input,
         "AXDisclosureTriangle": .control, "AXMenuItem": .control, "AXMenuBarItem": .control,
+        "AXDockItem": .control,
         "AXPopUpButton": .setting, "AXSlider": .setting, "AXIncrementor": .setting, "AXColorWell": .setting,
         "AXDateField": .setting, "AXTimeField": .setting,
         "AXRow": .row, "AXCell": .cell, "AXGroup": .group, "AXUnknown": .group,
@@ -48,10 +49,21 @@ struct TargetCollector {
 
     private let deadline = Date().addingTimeInterval(timeLimit)
     private var outcome = Outcome()
+    /// 1つの部品の返事を待つ時間（秒）。nil なら、決めない。
+    private var replyLimit: Float?
 
+    /// アプリの、メニューバーと前面のウィンドウから集める。
     static func collect(pid: pid_t) -> Outcome {
         var collector = TargetCollector()
         collector.run(pid: pid)
+        return collector.outcome
+    }
+
+    /// roots の中から、area に見えているものを集める。
+    static func collect(in roots: [AXUIElement], area: CGRect, replyLimit: Float) -> Outcome {
+        var collector = TargetCollector()
+        collector.replyLimit = replyLimit
+        for root in roots { collector.visit(root, clip: area, parent: nil) }
         return collector.outcome
     }
 
@@ -82,6 +94,8 @@ struct TargetCollector {
             outcome.hitLimit = true
             return
         }
+        // 待つ時間は、設定した部品にしか効かない
+        if let replyLimit { AXUIElementSetMessagingTimeout(element, replyLimit) }
         guard let values = element.read(Self.attributes) else { return }
         outcome.visited += 1
 
@@ -89,7 +103,7 @@ struct TargetCollector {
         let children = values[3] as? [AXUIElement] ?? []
         var visible = clip
         var parent = parent
-        if let frame = Self.frame(position: values[1], size: values[2]), frame.width > 0, frame.height > 0 {
+        if let frame = AXUIElement.frame(position: values[1], size: values[2]), frame.width > 0, frame.height > 0 {
             let shown = frame.intersection(clip)
             let subrole = values[6] as? String
             guard !shown.isNull, shown.width > 2, shown.height > 2 else {
@@ -124,6 +138,8 @@ struct TargetCollector {
 
     /// 役割だけで決まる種類。スイッチは、役割がチェックボックスでも、設定として扱う。
     private static func kind(role: String, subrole: String?) -> Candidate.Kind? {
+        // Dock の区切り線
+        if subrole == kAXSeparatorDockItemSubrole { return nil }
         let kind = kinds[role]
         return kind == .control && subrole == kAXSwitchSubrole ? .setting : kind
     }
@@ -154,14 +170,5 @@ struct TargetCollector {
     private func isSettable(_ element: AXUIElement, _ attribute: String) -> Bool {
         var settable: DarwinBoolean = false
         return AXUIElementIsAttributeSettable(element, attribute as CFString, &settable) == .success && settable.boolValue
-    }
-
-    private static func frame(position: AnyObject, size: AnyObject) -> CGRect? {
-        guard CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
-        var origin = CGPoint.zero
-        var extent = CGSize.zero
-        guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
-              AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
-        return CGRect(origin: origin, size: extent)
     }
 }

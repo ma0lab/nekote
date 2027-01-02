@@ -23,4 +23,24 @@ extension AXUIElement {
     var children: [AXUIElement] { read(kAXChildrenAttribute).value as? [AXUIElement] ?? [] }
 
     var role: String? { read(kAXRoleAttribute).value as? String }
+
+    /// この部品を持つアプリ
+    var pid: pid_t {
+        var pid: pid_t = 0
+        AXUIElementGetPid(self, &pid)
+        return pid
+    }
+
+    var frame: CGRect? {
+        read([kAXPositionAttribute, kAXSizeAttribute]).flatMap { Self.frame(position: $0[0], size: $0[1]) }
+    }
+
+    static func frame(position: AnyObject, size: AnyObject) -> CGRect? {
+        guard CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+        var origin = CGPoint.zero
+        var extent = CGSize.zero
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
+        return CGRect(origin: origin, size: extent)
+    }
 }

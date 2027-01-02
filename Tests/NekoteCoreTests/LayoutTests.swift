@@ -156,3 +156,29 @@ func 画面に見えていなければ切り取れない(frame: CGRect) {
     #expect(screen.contains(box(CGRect(x: 1380, y: 880, width: 60, height: 60))))
     #expect(screen.contains(box(CGRect(x: -100, y: -100, width: 150, height: 50))))
 }
+
+private let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+
+@Test(arguments: [
+    (CGRect(x: 1440, y: 213, width: 33, height: 504), CGPoint(x: 1439, y: 203), "右"),
+    (CGRect(x: -33, y: 213, width: 33, height: 504), CGPoint(x: 0, y: 203), "左"),
+    (CGRect(x: 300, y: 903, width: 840, height: 60), CGPoint(x: 290, y: 899), "下"),
+    (CGRect(x: 1440, y: 12, width: 33, height: 860), CGPoint(x: 1439, y: 882), "手前に余りがない"),
+    (CGRect(x: 1440, y: 5, width: 33, height: 890), CGPoint(x: 1439, y: 450), "どちらにも余りがない"),
+])
+func 隠れたDockを出すにはアイコンを避けた画面の端へ動かす(dock: CGRect, edge: CGPoint, name: String) {
+    #expect(Layout.dockEdge(for: dock, on: [screen]) == edge, "\(name)")
+}
+
+@Test func 見えているDockのためにはポインタを動かさない() {
+    #expect(Layout.dockEdge(for: CGRect(x: 1397, y: 213, width: 33, height: 504), on: [screen]) == nil)
+    #expect(Layout.dockEdge(for: CGRect(x: 300, y: 830, width: 840, height: 60), on: [screen]) == nil)
+}
+
+@Test func 画面が2つのときは隠れたDockに接している画面を選ぶ() {
+    let second = CGRect(x: 1440, y: -180, width: 1920, height: 1080)
+    let right = CGRect(x: 3360, y: 100, width: 33, height: 504)
+    #expect(Layout.dockEdge(for: right, on: [screen, second]) == CGPoint(x: 3359, y: 90))
+    let bottom = CGRect(x: 2000, y: 902, width: 800, height: 60)
+    #expect(Layout.dockEdge(for: bottom, on: [screen, second]) == CGPoint(x: 1990, y: 899))
+}

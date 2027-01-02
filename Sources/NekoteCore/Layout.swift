@@ -79,6 +79,33 @@ public enum Layout {
         return isFilled ? nil : rest
     }
 
+    /// 半分より多くが、1つの画面に見えている。
+    public static func isMostlyVisible(_ frame: CGRect, on screens: [CGRect]) -> Bool {
+        screens.contains { $0.intersection(frame).area * 2 > frame.area }
+    }
+
+    /// 隠れている Dock を出すための、ポインタの行き先。画面の中に見えていれば nil。
+    /// Dock の真上に置くと、その近くのアイコンが大きくなって動くので、端をずらす。画面の角は、ほかの機能が動くので避ける。
+    public static func dockEdge(for dock: CGRect, on screens: [CGRect]) -> CGPoint? {
+        guard !isMostlyVisible(dock, on: screens) else { return nil }
+        /// along は、端に沿った向きでの Dock の範囲。limits は、画面の範囲。
+        func beside(_ along: ClosedRange<CGFloat>, _ limits: ClosedRange<CGFloat>) -> CGFloat {
+            let gap: CGFloat = 10
+            if along.lowerBound - gap * 2 >= limits.lowerBound { return along.lowerBound - gap }
+            if along.upperBound + gap * 2 <= limits.upperBound { return along.upperBound + gap }
+            return (along.lowerBound + along.upperBound) / 2
+        }
+        let edges = screens.flatMap { screen -> [(distance: CGFloat, point: CGPoint)] in
+            let isBelow = screen.minX...screen.maxX ~= dock.midX, isBeside = screen.minY...screen.maxY ~= dock.midY
+            let x = beside(dock.minX...dock.maxX, screen.minX...screen.maxX)
+            let y = beside(dock.minY...dock.maxY, screen.minY...screen.maxY)
+            return (isBelow ? [(abs(dock.minY - screen.maxY), CGPoint(x: x, y: screen.maxY - 1))] : [])
+                + (isBeside ? [(abs(dock.maxX - screen.minX), CGPoint(x: screen.minX, y: y)),
+                               (abs(dock.minX - screen.maxX), CGPoint(x: screen.maxX - 1, y: y))] : [])
+        }
+        return edges.min { $0.distance < $1.distance }?.point
+    }
+
     /// いちばん広く見えている画面に収まる部分。どの画面にも見えていなければ nil。
     public static func visiblePart(of frame: CGRect, on screens: [CGRect]) -> CGRect? {
         widest(screens.map { $0.intersection(frame) }.filter { !$0.isEmpty })
