@@ -17,20 +17,26 @@ final class MenuKeys {
     /// 開いたメニューが、全部閉じた
     var onClose: () -> Void = {}
 
-    private let pid: pid_t
+    private var pid: pid_t
+    /// メニューの窓を出す別のアプリ。あれば、知らせではなく窓で見分ける。
+    private let windowOwner: String?
     private var observer: AXObserver?
     private var tap: KeyTap?
     private var filter = MenuKeyFilter()
     /// 見守っている間だけある
     private var watch: MenuWatch?
     /// 次のキーが打たれるまでの間だけある。action は、2回目が打たれたときにすること。
-    private var secondPress: (press: SecondPress<KeyCapture.Key>, action: () -> Void)?
+    /// survivesSwitch なら、アプリが切り替わっても待ち続ける。
+    private var secondPress: (press: SecondPress<KeyCapture.Key>, survivesSwitch: Bool, action: () -> Void)?
     private var isStopped = false
     private let queue = DispatchQueue(label: "com.ma0lab.nekote.menu", qos: .userInteractive)
     private let log = Logger(subsystem: "com.ma0lab.nekote", category: "menu")
 
-    init(pid: pid_t) {
+    init(pid: pid_t, windowOwner: String? = nil) {
         self.pid = pid
+        self.windowOwner = windowOwner
+        // Dock は、メニューが開いた知らせを出さない（登録に失敗する）
+        guard windowOwner == nil else { return }
         let context = Unmanaged.passUnretained(self).toOpaque()
         queue.async { [weak self] in
             let observer = Self.makeObserver(pid: pid, context: context)
@@ -40,7 +46,7 @@ final class MenuKeys {
 
     /// ラベルを押す直前に呼ぶ。メニューが開かなくても、最大2秒はキーを受け取り、押したままのラベルの文字を捨てる。
     func start() {
-        watch = MenuWatch(ignored: Self.menuWindows(of: pid))
+        watch = MenuWatch(ignored: Self.menuWindows(of: windowOwner.flatMap(Self.pid(of:)) ?? pid))
         tap = KeyTap { [weak self] in self?.handle($0, $1) }
         guard tap != nil else { return stop("キーを受け取れない") }
         if let observer { listen(to: observer) }
@@ -48,12 +54,15 @@ final class MenuKeys {
             guard let self, self.watch?.isOpened == false else { return }
             self.stop("メニューが開かない")
         }
+        if let windowOwner { waitForWindow(of: windowOwner) }
     }
 
     /// 左クリックを送った直後に呼ぶ。key は、クリックに使ったキー。time は、それが打たれた時刻。
-    func waitForSecondPress(of key: KeyCapture.Key, at time: TimeInterval, then action: @escaping () -> Void) {
+    func waitForSecondPress(
+        of key: KeyCapture.Key, at time: TimeInterval, survivesSwitch: Bool = false, then action: @escaping () -> Void
+    ) {
         guard !isStopped else { return }
-        secondPress = (SecondPress(of: key, until: time + NSEvent.doubleClickInterval), action)
+        secondPress = (SecondPress(of: key, until: time + NSEvent.doubleClickInterval), survivesSwitch, action)
     }
 
     /// クリックの次に打たれたキーを渡す。同じキーがもう一度打たれたなら、知らせて true を返す。
@@ -67,6 +76,12 @@ final class MenuKeys {
 
     /// 押したことをアプリに伝えていないキーを渡す。離したことも、アプリに伝えない。
     func swallow(_ keys: Set<UInt16>) { filter.swallow(keys) }
+
+    /// Dock で押すとアプリが切り替わるので、2回目を待っていれば、終わらせない。
+    func appSwitched() {
+        if secondPress?.survivesSwitch == true { return }
+        stop("アプリの切り替え")
+    }
 
     /// 矢印に置き換えたキーか、捨てているキーが押されていれば、離されるまでキーを受け取り続ける。
     func stop(_ reason: String) {
@@ -110,10 +125,13 @@ final class MenuKeys {
 
     func handle(_ type: CGEventType, _ event: CGEvent) -> CGEvent? {
         let time = ProcessInfo.processInfo.systemUptime
-        if type == .keyDown, !event.isRepeat,
-           takeSecondPress(KeyCapture.Key(keyCode: event.keyCode, flags: event.flags), at: time) {
-            swallow([event.keyCode])
-            return nil
+        if type == .keyDown, !event.isRepeat {
+            // ⌘ と一緒に押したラベルも、2回目を見分ける
+            let key = KeyCapture.Key(keyCode: event.keyCode, flags: event.flags, commandKeys: [event.keyCode])
+            if takeSecondPress(key, at: time) {
+                swallow([event.keyCode])
+                return nil
+            }
         }
         let hasModifier = event.flags.hasShortcutModifier
         if type == .keyDown, hasModifier, !event.isRepeat {
@@ -150,6 +168,26 @@ final class MenuKeys {
         }
     }
 
+    /// 持ち主は、必要なときに起動し、いつの間にか終わるので、毎回探す。
+    private func waitForWindow(of owner: String) {
+        // stop か2秒の上限で終わる
+        guard let watch, !watch.isOpened else { return }
+        queue.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+            let found = Self.pid(of: owner).flatMap { watch.needsFocus(windows: Self.menuWindows(of: $0)) ? nil : $0 }
+            DispatchQueue.main.async {
+                if let found { self?.menuShown(by: found) } else { self?.waitForWindow(of: owner) }
+            }
+        }
+    }
+
+    private func menuShown(by pid: pid_t) {
+        guard watch != nil else { return }
+        self.pid = pid
+        // ここからは、メニューの中を動くキーかもしれない
+        secondPress = nil
+        opened(hasSearch: false)
+    }
+
     private func opened(hasSearch: Bool) {
         guard let isFirst = watch?.opened(hasSearch: hasSearch, at: ProcessInfo.processInfo.systemUptime) else { return }
         filter.isEnabled = watch?.isEnabled == true
@@ -179,6 +217,10 @@ final class MenuKeys {
             stop("メニューが出ていない")
             onClose()
         }
+    }
+
+    private static func pid(of bundleID: String) -> pid_t? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.processIdentifier
     }
 
     private static func menuWindows(of pid: pid_t) -> Set<Int> {

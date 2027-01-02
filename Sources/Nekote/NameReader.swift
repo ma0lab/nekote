@@ -19,13 +19,15 @@ struct NameReader {
     private static let inputAttributes = Array(attributes.dropLast())
 
     private let deadline = Date().addingTimeInterval(timeLimit)
+    private let replyLimit: TimeInterval
     private let isCancelled: () -> Bool
 
-    /// 部品ごとの名前。間に合わなかった部品は、空になる。
+    /// 部品ごとの名前。間に合わなかった部品は、空になる。replyLimit は、1つの部品の返事を待つ時間（秒）。
     static func read(
-        _ elements: [(element: AXUIElement, isInput: Bool)], isCancelled: @escaping () -> Bool
+        _ elements: [(element: AXUIElement, isInput: Bool)], replyLimit: TimeInterval = .infinity,
+        isCancelled: @escaping () -> Bool
     ) -> [[String]] {
-        let reader = NameReader(isCancelled: isCancelled)
+        let reader = NameReader(replyLimit: replyLimit, isCancelled: isCancelled)
         let found = elements.map { reader.read($0.element, attributes: $0.isInput ? inputAttributes : attributes) }
         // 中を読むのは時間がかかるので、全部の部品そのものを読んだあとにする
         return zip(elements, found).map { target, own in
@@ -36,7 +38,10 @@ struct NameReader {
         }
     }
 
-    private init(isCancelled: @escaping () -> Bool) { self.isCancelled = isCancelled }
+    private init(replyLimit: TimeInterval, isCancelled: @escaping () -> Bool) {
+        self.replyLimit = replyLimit
+        self.isCancelled = isCancelled
+    }
 
     /// 名前のない部品の、中の文字。
     private func names(in children: [AXUIElement]) -> [String] {
@@ -56,7 +61,7 @@ struct NameReader {
         let rest = deadline.timeIntervalSinceNow
         // 0 を渡すと、既定の長い待ち時間に戻ってしまう
         guard !isCancelled(), rest > 0 else { return ([], [], []) }
-        AXUIElementSetMessagingTimeout(element, Float(rest))
+        AXUIElementSetMessagingTimeout(element, Float(min(rest, replyLimit)))
         guard let values = element.read(attributes) else { return ([], [], []) }
         let found = Dictionary(uniqueKeysWithValues: zip(attributes, values))
         func texts(_ wanted: [String]) -> [String] {
