@@ -188,3 +188,15 @@ func Commandと一緒に二回打っても二回目を捨てる(keyCode: UInt16,
     #expect(keys.handle(.keyDown, event) != nil)
     #expect(count == 0)
 }
+
+@Test(arguments: [49, 48, 53, 126, 125, 122] as [UInt16])
+func 二回目を待つ間もCommandと一緒に打った文字以外のキーはアプリに届ける(keyCode: UInt16) throws {
+    let keys = MenuKeys(pid: getpid())
+    var count = 0
+    keys.waitForSecondPress(of: .enter(.command), at: ProcessInfo.processInfo.systemUptime) { count += 1 }
+    let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true))
+    event.flags = .maskCommand
+    #expect(keys.handle(.keyDown, event) === event)
+    #expect(!keys.takeSecondPress(.enter(.command), at: ProcessInfo.processInfo.systemUptime), "待つのをやめる")
+    #expect(count == 0)
+}

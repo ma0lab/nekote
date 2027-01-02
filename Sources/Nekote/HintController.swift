@@ -31,13 +31,17 @@ final class HintController {
         var focusedInput: AXUIElement?
         /// 押す前に、文字を打てる状態だった入力欄
         var inputBeforePress: AXUIElement?
-        /// 名前で探している間だけある
+        /// パレットを出している間だけある
         var search: Search?
     }
 
     private struct Search {
-        let overlay: SearchOverlay
+        let overlay: PaletteOverlay
         var input = SearchInput()
+        /// 部品の名前
+        var names: [String] = []
+        var apps: [InstalledApp] = []
+        var commands: [MenuCommand] = []
         /// 探すのをやめたら true にする。名前を読み続けると、次のラベルを待たせる。
         let isCancelled = OSAllocatedUnfairLock(initialState: false)
 
@@ -109,7 +113,7 @@ final class HintController {
               app != .current, !config.excludedApps.contains(app.bundleIdentifier ?? "") else { return }
         // パスワード欄の入力中は、キーを受け取れず、ラベルを消せなくなる
         guard !IsSecureEventInputEnabled(),
-              let keys = KeyCapture(commandKeys: config.commandClickKeys, onKey: { [weak self] in
+              let keys = KeyCapture(commandKeys: config.commandKeys, onKey: { [weak self] in
                   self?.onKey()
                   self?.handle($0, at: $1)
               }) else { return NSSound.beep() }
@@ -117,7 +121,7 @@ final class HintController {
         session = Session(
             app: app, isSystem: isSystem, dock: isSystem ? Dock() : nil,
             queue: isSystem ? systemQueue : queue, keys: keys)
-        if !isSystem { prepareMenuKeys(for: [app.processIdentifier]) }
+        prepareMenuKeys(for: [app.processIdentifier])
         monitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
         ) { [weak self] in
@@ -246,7 +250,8 @@ final class HintController {
 
     private func show(_ collected: [Target], _ outcome: TargetCollector.Outcome) {
         let targets = Layout.arrange(collected.map(\.frame)).map { collected[$0] }
-        guard !targets.isEmpty else {
+        // 部品がなくても、アプリと操作は探せる
+        guard !targets.isEmpty || session?.pending.first.map({ isSearchKey($0.key) }) == true else {
             NSSound.beep()
             return cancel("部品なし")
         }
@@ -280,13 +285,13 @@ final class HintController {
             // 起動キーそのものは、toggle() が受け取る
             if case .combination(let hotkey) = Trigger(config.hotkey), hotkey.keyCode == keyCode { return }
             return cancel("ショートカット")
-        case .character, .enter, .delete, .repeatedDelete, .space, .tab, .other: break
+        case .character, .enter, .delete, .repeatedDelete, .space, .tab, .up, .down, .other: break
         }
         if session?.search != nil { return search(key, at: time) }
         guard var shown = session?.shown else {
             let isSearchKey = isSearchKey(key)
-            // ラベルが出る前に続けて ⌘Return を打っても、アプリに届かないように
-            if isSearchKey { session?.keys.commandKeys = Keys.returns }
+            // ラベルが出る前に続けて打っても、アプリに届かないように
+            if isSearchKey { takeCommandKeys(after: key) }
             // 2回目からは、まだ見ていないラベルを押さないように、探し始めるまでの文字は捨てる
             if session?.watch == nil || isSearchKey || session?.pending.isEmpty == false {
                 session?.pending.append((key, time))
@@ -296,7 +301,7 @@ final class HintController {
         switch key {
         case .delete, .repeatedDelete: shown.input.deleteLast()
         case .space: return scroll(Layout.scrollAreas(shown.scrollAreas, window: shown.window))
-        case .character where isSearchKey(key): return beginSearch()
+        case .character where isSearchKey(key): return beginSearch(with: key)
         case .character(let character, let modifier):
             if case .matched(let index) = shown.input.type(character) {
                 return press(shown.targets[index], modifier: modifier, key: key, at: time)
@@ -312,69 +317,99 @@ final class HintController {
     }
 
     private func isSearchKey(_ key: KeyCapture.Key) -> Bool {
-        key == .character("/", nil) && !config.characters.contains("/")
+        [.character("/", nil), .character("/", .command)].contains(key) && !config.characters.contains("/")
     }
 
-    /// 名前で探し始める。名前は、ここで初めて読む。
-    private func beginSearch() {
+    /// パレットを出している間に、⌘ と一緒に受け取るキーを決める。key は、最後に打たれたキー。
+    private func takeCommandKeys(after key: KeyCapture.Key) {
+        guard case .character(_, let modifier) = key else { return }
+        session?.keys.commandKeys = config.paletteKeys(isHoldingCommand: modifier == .command)
+    }
+
+    /// パレットを出す。key は、そのために打たれたキー。探すものは、ここで初めて読む。
+    private func beginSearch(with key: KeyCapture.Key) {
         guard let session, let shown = session.shown else { return }
         let targets = shown.targets.map { (element: $0.element, isInput: $0.isInput) }
         shown.overlay.close()
-        session.keys.commandKeys = Keys.returns
-        let search = Search(overlay: SearchOverlay(
-            targets: shown.targets.map(\.frame), window: session.isSystem ? Self.systemSearchArea : shown.window,
-            style: config.label))
+        takeCommandKeys(after: key)
+        let search = Search(overlay: PaletteOverlay(window: shown.window))
         self.session?.search = search
+        drawSearch()
+
         let isCancelled = { [flag = search.isCancelled] in flag.withLock { $0 } }
         // アプリが1つ固まっていても、ほかのアプリの名前は読めるように
         let replyLimit: TimeInterval = session.isSystem ? TimeInterval(MenuBarExtras.replyLimit) : .infinity
-        session.queue.async { [weak self] in
+        read(.targets, on: session.queue, isCancelled: isCancelled) {
+            NameReader.read(targets, replyLimit: replyLimit, isCancelled: isCancelled)
+        } store: { $0.names = $1.map { $0.first ?? "" } } names: { $0 }
+
+        let others = DispatchQueue.global(qos: .userInteractive), pid = session.app.processIdentifier
+        read(.apps, on: others, isCancelled: isCancelled) {
+            InstalledApp.all()
+        } store: { $0.apps = $1 } names: { $0.map { [$0.name, $0.fileName] } }
+        read(.commands, on: others, isCancelled: isCancelled) {
+            MenuCommand.read(pid: pid, isCancelled: isCancelled)
+        } store: { $0.commands = $1 } names: { $0.map { [$0.title] } }
+    }
+
+    /// 1つの種類を読んで、パレットに足す。
+    private func read<Found>(
+        _ source: SearchSource, on queue: DispatchQueue, isCancelled: @escaping () -> Bool, _ find: @escaping () -> Found,
+        store: @escaping (inout Search, Found) -> Void, names: @escaping (Found) -> [[String]]
+    ) {
+        queue.async { [weak self] in
             guard !isCancelled() else { return }
             let started = ContinuousClock.now
-            let names = NameReader.read(targets, replyLimit: replyLimit, isCancelled: isCancelled)
+            let found = find(), names = names(found)
             guard !isCancelled() else { return }
-            let found = NameSearch(names: names)
+            let search = NameSearch(names: names)
             let elapsed = ContinuousClock.now - started
             DispatchQueue.main.async {
-                guard let self, !isCancelled() else { return }
+                guard let self, !isCancelled(), self.session?.search != nil else { return }
                 self.log.notice("""
-                    名前 \(names.count { !$0.isEmpty })/\(names.count) \(elapsed.milliseconds)ms
+                    名前 \(String(describing: source), privacy: .public) \(names.count { !$0.isEmpty })/\(names.count) \(elapsed.milliseconds)ms
                     """)
-                self.session?.search?.input.names = found
+                store(&self.session!.search!, found)
+                self.session?.search?.input.add(search, for: source)
                 self.drawSearch()
                 self.replay()
             }
         }
     }
 
-    /// 名前を打つ欄が、Dock やメニューバーに重ならない範囲
-    private static var systemSearchArea: CGRect? {
-        (NSScreen.screens.first?.accessibilityFrame).map { $0.insetBy(dx: 0, dy: $0.height / 4) }
-    }
-
     private func search(_ key: KeyCapture.Key, at time: TimeInterval) {
-        guard let session, var input = session.search?.input, let shown = session.shown else { return }
-        let needsNames = switch key {
-        case .enter, .tab: true
-        default: false
+        guard let session, let search = session.search, let shown = session.shown else { return }
+        var input = search.input
+        takeCommandKeys(after: key)
+        let canHandle = switch key {
+        case .enter: input.isTargetFixed
+        case .tab, .down: input.canMove(by: 1)
+        case .up: input.canMove(by: -1)
+        default: true
         }
         // 待たせているキーがあれば、打たれた順を守るために、続くキーも待たせる
-        if input.names == nil, needsNames || !session.pending.isEmpty {
+        guard canHandle, session.pending.isEmpty else {
             self.session?.pending.append((key, time))
             return
         }
         switch key {
-        case .character(let character, let modifier) where modifier != .command: input.type(character)
+        case .character(let character, _): input.type(character)
         case .space: input.type(" ")
         case .delete:
             if input.typed.isEmpty { return endSearch() }
             input.deleteLast()
         // 長押しで全部消しても、ラベルには戻らない
         case .repeatedDelete: input.deleteLast()
-        case .tab: input.selectNext()
+        case .tab, .down: input.move(by: 1)
+        case .up: input.move(by: -1)
         case .enter(let modifier):
             guard let target = input.target else { return NSSound.beep() }
-            return press(shown.targets[target], modifier: modifier, key: key, at: time)
+            switch target.source {
+            case .targets: press(shown.targets[target.index], modifier: modifier, key: key, at: time)
+            case .apps: open(search.apps[target.index], key: key, at: time)
+            case .commands: run(search.commands[target.index], key: key, at: time)
+            }
+            return
         default: return
         }
         self.session?.search?.input = input
@@ -382,18 +417,53 @@ final class HintController {
     }
 
     private func drawSearch() {
-        guard let search = session?.search, let shown = session?.shown else { return }
+        guard let session, let search = session.search, let shown = session.shown else { return }
         let input = search.input
+        // 決まる前に見せると、return で別のものが動くことがある
+        let selected = input.isTargetFixed ? input.selected : nil
+        let sections = input.sections(limit: 4).map { section in
+            PaletteOverlay.Section(
+                title: title(of: section.source), count: section.count,
+                rows: input.matches[section.rows].map { row($0, in: search) },
+                selected: selected.flatMap { section.rows.contains($0) ? $0 - section.rows.lowerBound : nil })
+        }
+        // 部品は、いつも matches の先頭に並ぶ
+        let targets = input.matches.prefix { $0.source == .targets }
         search.overlay.update(.init(
-            typed: input.typed, isReady: input.names != nil, frames: input.matches.map { shown.targets[$0].frame },
-            selected: input.selected))
+            typed: input.typed, isReady: input.isReady, sections: sections,
+            frames: targets.map { shown.targets[$0.index].frame },
+            selected: selected.flatMap { targets.indices.contains($0) ? $0 : nil }))
+    }
+
+    private func title(of source: SearchSource) -> String {
+        switch source {
+        case .targets: return Language.text("On screen", "画面のボタン")
+        case .apps: return Language.text("Apps", "アプリ")
+        case .commands:
+            let name = session?.app.localizedName ?? ""
+            return Language.text("\(name) menus", "\(name)の操作")
+        }
+    }
+
+    private func row(_ match: SearchInput.Match, in search: Search) -> PaletteOverlay.Row {
+        switch match.source {
+        case .targets: return .init(title: search.names[match.index])
+        case .apps:
+            let app = search.apps[match.index]
+            return .init(title: app.name, icon: NSWorkspace.shared.icon(forFile: app.url.path))
+        case .commands:
+            let command = search.commands[match.index]
+            return .init(title: command.title, place: command.path.joined(separator: " › "), shortcut: command.shortcut)
+        }
     }
 
     /// ラベルに戻る。
     private func endSearch() {
+        // ラベルがないのに戻ると、何も見えないまま、キーを受け取り続ける
+        if session?.shown?.targets.isEmpty == true { return cancel("部品なし") }
         session?.search?.close()
         session?.search = nil
-        session?.keys.commandKeys = config.commandClickKeys
+        session?.keys.commandKeys = config.commandKeys
         guard var shown = session?.shown else { return }
         shown.input = LabelInput(labels: shown.input.labels)
         session?.shown = shown
@@ -405,20 +475,21 @@ final class HintController {
     private func press(_ target: Target, modifier: KeyCapture.Modifier?, key: KeyCapture.Key, at time: TimeInterval) {
         guard let session else { return }
         let frame = target.frame, focusedInput = session.focusedInput
+        let reason = "決定 \(Int(frame.width))x\(Int(frame.height))"
+        if target.isInDock {
+            finish(reason, owner: target.menuOwner, key: key, at: time)
+            // ポインタを外すと隠れ、乗せるとアイコンが動くので、クリックを使わずに押す
+            perform(modifier == .shift ? kAXShowMenuAction : kAXPressAction, on: target.element)
+            return
+        }
         let button: CGMouseButton = modifier == .shift ? .right : .left
         menuKeys?.stop("次のラベル")
         menuKeys = session.menuKeys[target.menuOwner]
-        cancel("決定 \(Int(frame.width))x\(Int(frame.height))")
+        cancel(reason)
         // 入力欄を押したら、続けて文字を打てるように、モードを終える
         let continues = session.isRepeating && !(target.isInput && button == .left)
         if continues { menuKeys?.onOpen = { [weak self] in self?.pauseForMenu() } }
         menuKeys?.start()
-        if target.isInDock {
-            pressInDock(target.element, showsMenu: modifier == .shift)
-            // 2回目を、次に前面に来るアプリに届けない
-            menuKeys?.waitForSecondPress(of: key, at: time, survivesSwitch: true) {}
-            return
-        }
         let point = CGPoint(x: frame.midX, y: frame.midY)
         Mouse.click(at: point, button: button, flags: modifier == .command ? .maskCommand : [])
         // 入力欄では、続けて打った文字をそのまま入れる
@@ -435,11 +506,43 @@ final class HintController {
         if continues { beginNext(focusedInput: focusedInput) }
     }
 
-    /// Dock は、ポインタを外すと隠れ、乗せるとアイコンが動くので、クリックを使わずに押す。
-    private func pressInDock(_ item: AXUIElement, showsMenu: Bool) {
-        DispatchQueue.global(qos: .userInteractive).async {
-            AXUIElementSetMessagingTimeout(item, 1)
-            AXUIElementPerformAction(item, (showsMenu ? kAXShowMenuAction : kAXPressAction) as CFString)
+    private func open(_ app: InstalledApp, key: KeyCapture.Key, at time: TimeInterval) {
+        guard let session else { return }
+        finish("アプリを開く", owner: session.app.processIdentifier, key: key, at: time)
+        NSWorkspace.shared.openApplication(at: app.url, configuration: .init()) { [log] _, error in
+            guard let error = error as NSError? else { return }
+            log.error("アプリを開けない: \(error.domain, privacy: .public) \(error.code)")
+            DispatchQueue.main.async { NSSound.beep() }
+        }
+    }
+
+    private func run(_ command: MenuCommand, key: KeyCapture.Key, at time: TimeInterval) {
+        guard let session else { return }
+        finish("メニューの操作", owner: session.app.processIdentifier, key: key, at: time)
+        perform(kAXPressAction, on: command.element)
+        if session.isRepeating { beginNext(focusedInput: session.focusedInput) }
+    }
+
+    /// 何かを選んで、ラベルかパレットを閉じる。owner は、選んだものを持つアプリ。
+    /// key は、選んだキー。続けて打たれても、次に前面に来るアプリに届けない。
+    private func finish(_ reason: String, owner: pid_t, key: KeyCapture.Key, at time: TimeInterval) {
+        guard let session else { return }
+        menuKeys?.stop("次のラベル")
+        menuKeys = session.menuKeys[owner]
+        cancel(reason)
+        menuKeys?.start()
+        menuKeys?.waitForSecondPress(of: key, at: time, survivesSwitch: true) {}
+    }
+
+    /// 相手の返事を待つので、ほかのスレッドで動かす。
+    private func perform(_ action: String, on element: AXUIElement) {
+        DispatchQueue.global(qos: .userInteractive).async { [log] in
+            AXUIElementSetMessagingTimeout(element, 1)
+            let error = AXUIElementPerformAction(element, action as CFString)
+            guard error != .success else { return }
+            log.error("操作の失敗: \(error.rawValue)")
+            // 確認の窓を出す操作は、できていても、返事が遅れてこうなることがある
+            if error != .cannotComplete { DispatchQueue.main.async { NSSound.beep() } }
         }
     }
 
@@ -506,6 +609,7 @@ private extension KeyCapture.Key {
         case .escape: "escape"
         case .space: "space"
         case .tab: "tab"
+        case .up, .down: "上下"
         case .other: "その他"
         case .shortcut: "修飾キーつき"
         }

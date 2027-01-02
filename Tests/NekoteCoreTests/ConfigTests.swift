@@ -67,13 +67,28 @@ func 正しくない設定は受け付けない(text: String) {
     #expect(RGB(red: 1.2, green: -0.1, blue: 0.5).hex == "#FF0080")
 }
 
-@Test func ラベルの文字のうち起動キーでないものをCommandクリックに使う() {
-    let f: UInt16 = 3, j: UInt16 = 38
+@Test func ラベルの文字とスラッシュのうち起動キーでないものをCommandと一緒に受け取る() {
+    let f: UInt16 = 3, j: UInt16 = 38, slash: UInt16 = 44
     var config = Config()
     config.labelCharacters = "fj"
-    #expect(config.commandClickKeys == [f, j])
+    #expect(config.commandKeys == [f, j, slash, Keys.keypadSlash])
     config.hotkey = "cmd+j"
-    #expect(config.commandClickKeys == [f])
+    #expect(config.commandKeys == [f, slash, Keys.keypadSlash])
+    config.hotkey = "cmd+/"
+    #expect(config.commandKeys == [f, j, Keys.keypadSlash])
     config.hotkey = "shift+cmd+j"
-    #expect(config.commandClickKeys == [f, j])
+    #expect(config.commandKeys == [f, j, slash, Keys.keypadSlash])
+}
+
+@Test func パレットではCommandを押している間だけ使うキーを全部受け取る() {
+    let j: UInt16 = 38, q: UInt16 = 12
+    var config = Config()
+    #expect(config.paletteKeys(isHoldingCommand: false) == Keys.returns)
+    let keys = config.paletteKeys(isHoldingCommand: true)
+    #expect(keys.isSuperset(of: Keys.returns.union([j, q, Keys.keypadSlash, Keys.up, Keys.down])))
+    #expect(!keys.contains(Keys.space) && !keys.contains(Keys.tab))
+    config.hotkey = "cmd+j"
+    #expect(config.paletteKeys(isHoldingCommand: true) == keys.subtracting([j]))
+    config.hotkey = "shift+cmd+j"
+    #expect(config.paletteKeys(isHoldingCommand: true) == keys)
 }

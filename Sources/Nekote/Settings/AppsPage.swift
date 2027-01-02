@@ -45,7 +45,7 @@ struct AppsPage: View {
                 Image(nsImage: url.map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSWorkspace.shared.icon(for: .application))
                     .resizable()
                     .frame(width: 24, height: 24)
-                Text(url.map(name) ?? id)
+                Text(url.map(InstalledApp.name) ?? id)
                 Spacer()
             }
             .padding(.horizontal, 14)
@@ -55,11 +55,6 @@ struct AppsPage: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected == id ? .isSelected : [])
-    }
-
-    private func name(of app: URL) -> String {
-        let name = FileManager.default.displayName(atPath: app.path)
-        return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
     }
 
     private func button(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
